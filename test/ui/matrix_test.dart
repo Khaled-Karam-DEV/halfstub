@@ -172,6 +172,20 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('another address while the app is open changes nothing', (t) async {
+    await show(t, Halfstub(cupboard: MemoryCupboard()));
+    await t.tap(find.text('New evening'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'Choir');
+    await t.binding.handlePushRoute('/nothing/here?x=1');
+    await settle(t);
+    expect(t.takeException(), isNull);
+    expect(find.text('Choir'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.byType(NewEveningPage), findsNothing, reason: 'and Back still works');
+  });
+
   testWidgets('ten taps in a moment make one evening, open one door and tear one ticket', (t) async {
     final c = SlowCupboard();
     await show(t, Halfstub(cupboard: c));

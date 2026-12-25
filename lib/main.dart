@@ -66,13 +66,37 @@ class WrongSettings extends StatelessWidget {
   );
 }
 
-class Halfstub extends StatelessWidget {
+class Halfstub extends StatefulWidget {
   const Halfstub({required this.cupboard, this.cloud, this.demoFirst = false, super.key});
   final Cupboard cupboard;
   final Cloud? cloud;
 
   /// A visitor of the web page sees the two doors at once, and finds the rest from there.
   final bool demoFirst;
+  @override
+  State<Halfstub> createState() => _HalfstubState();
+}
+
+/// The app has one address. Somebody who types another one behind it, while the app is open, stays where they are.
+/// It listens before the navigator does, which would look for a page of that name and fail.
+class _HalfstubState extends State<Halfstub> with WidgetsBindingObserver {
+  Cupboard get _cupboard => widget.cupboard;
+  Cloud? get _cloud => widget.cloud;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) async => true;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -84,12 +108,12 @@ class Halfstub extends StatelessWidget {
       splashFactory: NoSplash.splashFactory,
       colorScheme: ColorScheme.fromSeed(seedColor: Paints.ground, brightness: Brightness.dark, surface: Paints.dusk),
     ),
-    home: demoFirst
+    home: widget.demoFirst
         ? Builder(
             builder: (context) => DemoPage(
-              onLeave: () => Navigator.of(context).push(up<void>(StartPage(cupboard: cupboard, cloud: cloud))),
+              onLeave: () => Navigator.of(context).push(up<void>(StartPage(cupboard: _cupboard, cloud: _cloud))),
             ),
           )
-        : StartPage(cupboard: cupboard, cloud: cloud),
+        : StartPage(cupboard: _cupboard, cloud: _cloud),
   );
 }
