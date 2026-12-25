@@ -1,6 +1,8 @@
 # Halfstub
 
-A door app for small venues. A ticket gets in once, even with two doors and no internet.
+A door app for small venues. Each ticket is torn once, and every connected door knows it.
+
+[![The film: a ticket is torn on the screen of a phone](media/preview.webp)](https://github.com/Khaled-Karam-DEV/halfstub/raw/main/media/halfstub.mp4)
 
 This repository is being built. The app starts on an invented evening at an invented theatre, with no keys and no account:
 
