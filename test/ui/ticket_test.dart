@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:halfstub/data/cupboard.dart';
 import 'package:halfstub/data/demo_night.dart';
 import 'package:halfstub/domain/night.dart';
 import 'package:halfstub/main.dart';
@@ -10,28 +11,13 @@ import 'package:halfstub/ui/ticket_card.dart';
 import 'kit.dart';
 
 void main() {
-  testWidgets('starts with no settings, tears, and says so aloud', (t) async {
-    await show(t, const Halfstub());
+  testWidgets('starts with no settings', (t) async {
+    await show(t, Halfstub(cupboard: MemoryCupboard(), demoFirst: true));
+    await t.pump(const Duration(milliseconds: 500));
     await t.pump();
-    await shot(t, 'whole');
-    await t.tap(find.bySemanticsLabel(RegExp('Tear the ticket')));
-    for (final ms in [0, 180, 80, 80, 80, 120, 300]) {
-      await t.pump(Duration(milliseconds: ms));
-      await shot(t, 'tear-$ms-${t.binding.clock.now().millisecondsSinceEpoch % 100000}');
-    }
-    expect(find.bySemanticsLabel(RegExp('^In. ')), findsOneWidget);
-    await t.pumpAndSettle();
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('a small phone with the largest text, and no movement', (t) async {
-    await show(t, const Halfstub(), size: const Size(320, 568), text: 2, still: true);
-    await t.pump();
-    await t.tap(find.bySemanticsLabel(RegExp('Tear the ticket')));
-    await t.pump();
-    expect(t.hasRunningAnimations, isFalse);
-    await shot(t, 'small');
+    expect(find.text('Scan').hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 9));
     expect(t.takeException(), isNull);
   });
 

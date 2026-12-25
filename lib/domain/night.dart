@@ -2,13 +2,20 @@
 library;
 
 abstract final class Limits {
-  static const tickets = 2000, name = 80, seat = 12, title = 60, venue = 60, door = 20, doors = 8, code = 16;
+  static const tickets = 2000, name = 80, seat = 12, title = 60, venue = 60, door = 20, doors = 8, code = 16, id = 40;
 }
+
+/// As long as the database says it is: one for each code point, so "é" typed as two is two, and a letter
+/// outside the first 65,536 is one. The `length` of Dart would count that one twice.
+int sizeOf(String s) => s.runes.length;
+
+/// The start of a text, never cut through the middle of a letter.
+String startOf(String s, int most) => sizeOf(s) <= most ? s : String.fromCharCodes(s.runes.take(most));
 
 /// Letters that can't be mistaken for each other when somebody reads them aloud.
 const codeLetters = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 
-final _time = RegExp(r'^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(\.\d{1,9})?(Z|[+-]\d\d(:?\d\d)?)$');
+final _time = RegExp(r'^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(\.\d{1,9})?(Z|[+-](0\d|1[0-4])(:?[0-5]\d)?)$');
 
 /// A moment that exists, with its zone, as UTC. Dart alone would turn 2027-13-45 into some day in 2028.
 DateTime? readTime(String s) {
@@ -31,13 +38,44 @@ class Ticket {
   static Ticket? read(Object? j) => switch (j) {
     {'id': final String id, 'code': final String code, 'guest': final String guest, 'seat': final String seat}
         when id.isNotEmpty &&
+            id.length <= Limits.id &&
             tidyCode(code).isNotEmpty &&
-            code.length <= Limits.code &&
-            guest.length <= Limits.name &&
-            seat.length <= Limits.seat =>
+            sizeOf(code) <= Limits.code &&
+            sizeOf(guest) <= Limits.name &&
+            sizeOf(seat) <= Limits.seat =>
       Ticket(id: id, code: tidyCode(code), guest: guest, seat: seat),
     _ => null,
   };
+}
+
+/// What is printed on the outside of an evening. It names no guest, so any door may hear it.
+class Poster {
+  const Poster({required this.title, required this.venue, required this.startsAt, required this.roll});
+  final String title, venue;
+  final DateTime startsAt;
+
+  /// The colour of the roll, by name. The look knows the paint.
+  final String roll;
+
+  Map<String, Object?> toJson() => {
+    'title': title,
+    'venue': venue,
+    'startsAt': startsAt.toUtc().toIso8601String(),
+    'roll': roll,
+  };
+
+  static Poster? read(Object? j) {
+    if (j case {
+      'title': final String title,
+      'venue': final String venue,
+      'startsAt': final String at,
+      'roll': final String roll,
+    } when sizeOf(title) <= Limits.title && sizeOf(venue) <= Limits.venue) {
+      final start = readTime(at);
+      return start == null ? null : Poster(title: title, venue: venue, startsAt: start, roll: roll);
+    }
+    return null;
+  }
 }
 
 class Night {
@@ -71,6 +109,8 @@ class Night {
   late final int skipped;
   final _byCode = <String, Ticket>{}, _byId = <String, Ticket>{};
 
+  Poster get poster => Poster(title: title, venue: venue, startsAt: startsAt, roll: roll);
+
   Ticket? withCode(String raw) => _byCode[tidyCode(raw)];
   Ticket? withId(String id) => _byId[id];
 
@@ -96,8 +136,9 @@ class Night {
           'tickets': final List<Object?> list,
         }
         when id.isNotEmpty &&
-            title.length <= Limits.title &&
-            venue.length <= Limits.venue &&
+            id.length <= Limits.id &&
+            sizeOf(title) <= Limits.title &&
+            sizeOf(venue) <= Limits.venue &&
             list.length <= Limits.tickets) {
       final start = readTime(at), tickets = [for (final t in list) ?Ticket.read(t)];
       if (start == null) return null;
@@ -108,7 +149,13 @@ class Night {
         startsAt: start,
         roll: roll,
         tickets: tickets,
-        skipped: list.length - tickets.length + (j['skipped'] is int ? j['skipped']! as int : 0),
+        skipped:
+            list.length -
+            tickets.length +
+            switch (j['skipped']) {
+              final int n when n >= 0 && n <= Limits.tickets => n,
+              _ => 0,
+            },
       );
     }
     return null;
@@ -144,7 +191,7 @@ class Tear {
       'door': final String door,
       'at': final String at,
       'alone': final bool alone,
-    } when id.isNotEmpty && ticket.isNotEmpty && door.length <= Limits.door) {
+    } when id.isNotEmpty && ticket.isNotEmpty && sizeOf(door) <= Limits.door) {
       final when = readTime(at);
       return when == null ? null : Tear(id: id, ticket: ticket, door: door, at: when, alone: alone);
     }

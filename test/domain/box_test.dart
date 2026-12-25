@@ -45,7 +45,7 @@ void main() {
   });
 
   test('another evening is not the same as an unknown code', () {
-    expect((box.check('FRY2')! as NotTonight).night.id, 'fri');
+    expect((box.check('fry-2')! as NotTonight).night.title, 'N fri');
     expect((box.check(' zz-9 ')! as NoSuchTicket).code, 'ZZ9');
     expect((box.check('')! as NoSuchTicket).code, '');
   });
@@ -143,7 +143,7 @@ void main() {
     }
     for (final bad in [
       '', 'soon', '2027-01-16', '2027-01-16T19:30:00', '2027-02-30T19:30:00Z', '2027-01-16T24:01:00Z',
-      '2027-01-16T19:60:00Z', 'infinity', '2027-01-16T19:30:00Z ', //
+      '2027-01-16T19:60:00Z', 'infinity', '2027-01-16T19:30:00Z ', '2027-01-16T19:30:00+99:99', //
     ]) {
       expect(readTime(bad), isNull, reason: bad);
     }
@@ -152,6 +152,9 @@ void main() {
   test('how many tickets were left out is not forgotten', () {
     final j = night('x', [ticket('1'), ticket('1')]).toJson();
     expect(Night.read(Night.read(j)!.toJson())!.skipped, 1);
+    for (final odd in <Object>[-5, 1 << 40, 'x']) {
+      expect(Night.read({...j, 'skipped': odd})!.skipped, 0);
+    }
   });
 
   test('our own tear, confirmed, is no clash', () {

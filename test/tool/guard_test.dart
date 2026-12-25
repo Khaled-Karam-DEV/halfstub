@@ -32,6 +32,8 @@ void main() {
 
   test('finds what is planted, whatever the file is called or written in', () async {
     plant('fine.txt', utf8.encode('nothing here'));
+    // A pattern for a time looks like a drive letter.
+    plant('time.sql', utf8.encode(r"s !~ '^\d\d:\d\d:\d\d(\.\d+)?'"));
     expect(await guard(dir.path), isEmpty);
     plant('plain.txt', utf8.encode(key));
     plant('é.txt', utf8.encode(key));

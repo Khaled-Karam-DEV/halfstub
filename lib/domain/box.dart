@@ -17,11 +17,11 @@ class AlreadyIn extends Answer {
   final Tear first;
 }
 
-/// A real ticket, for another evening this phone knows about.
+/// A real ticket, for another evening on the phone that keeps the box. Whose it is stays there.
 class NotTonight extends Answer {
-  const NotTonight(this.ticket, this.night);
-  final Ticket ticket;
-  final Night night;
+  const NotTonight(this.code, this.night);
+  final String code;
+  final Poster night;
 }
 
 class NoSuchTicket extends Answer {
@@ -48,6 +48,8 @@ enum Put {
 class StubBox {
   StubBox(this.night, {this.others = const []});
   final Night night;
+
+  /// The other evenings on this phone. They are only looked at: never saved with tonight, never sent to a door.
   final List<Night> others;
 
   final _torn = <String, Tear>{};
@@ -66,10 +68,11 @@ class StubBox {
   Answer? check(String raw) {
     final ticket = night.withCode(raw);
     if (ticket == null) {
+      final code = tidyCode(raw);
       for (final n in others) {
-        if (n.withCode(raw) case final Ticket t) return NotTonight(t, n);
+        if (n.withCode(code) != null) return NotTonight(code, n.poster);
       }
-      return NoSuchTicket(tidyCode(raw));
+      return NoSuchTicket(code);
     }
     final first = _torn[ticket.id];
     return first == null ? null : AlreadyIn(ticket, first);
@@ -109,4 +112,9 @@ class StubBox {
 
   /// A ticket of tonight, and a tear that was not used for another ticket before.
   bool _fits(Tear t) => night.withId(t.ticket) != null && (_ticketOf[t.id] ?? t.ticket) == t.ticket;
+}
+
+/// The phone could not save, so nobody was let in.
+class CouldNotSave extends Answer {
+  const CouldNotSave();
 }

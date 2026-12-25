@@ -100,7 +100,7 @@ Future<int> browser() async {
 
 /// All migrations from zero on an empty Postgres, then the rules against it.
 Future<int> database() async {
-  const name = 'halfstub_check_db', port = '55436';
+  const name = 'halfstub_check_db', port = '55455';
   Future<ProcessResult> docker(List<String> args) => Process.run('docker', args);
   await docker(['rm', '-f', name]);
   final up = await docker(
@@ -199,7 +199,7 @@ final _secret = RegExp(
   r'sb_secret_\w{8,}|postgres(ql)?://[^\s:/]+:[^\s@]+@(?!127\.0\.0\.1|localhost)|'
   r'AIza[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|BEGIN [A-Z ]*PRIVATE KEY',
 );
-final _path = RegExp(r'\b[a-zA-Z]:[\\/]+[\w. -]+[\\/]+[\w.-]|/(home|users)/[\w.-]+/', caseSensitive: false);
+final _path = RegExp(r'(?<!\\)\b[a-zA-Z]:[\\/]+[\w. -]+[\\/]+[\w.-]|/(home|users)/[\w.-]+/', caseSensitive: false);
 final _mail = RegExp(r'\b[\w.+-]+@(gmail|outlook|hotmail|yahoo|icloud|proton)\.\w+', caseSensitive: false);
 
 List<String> problemsIn(String text) => [

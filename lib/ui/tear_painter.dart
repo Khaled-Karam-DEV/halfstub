@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 double _hash(int n) {
@@ -73,6 +74,14 @@ class TicketHalves {
 
     kept = half(stub: false);
     stub = half(stub: true);
+    _paint = Paint()
+      ..shader = _shader = ImageShader(
+        stub,
+        TileMode.clamp,
+        TileMode.clamp,
+        Matrix4.identity().storage,
+        filterQuality: FilterQuality.medium,
+      );
   }
 
   final Size size;
@@ -82,9 +91,15 @@ class TicketHalves {
   final double scale;
   late final ui.Image kept, stub;
 
+  /// One for the whole life of the ticket. In a browser the shader takes its image along when it goes,
+  /// so a new one for each frame left nothing to draw after the first.
+  late final ui.ImageShader _shader;
+  late final Paint _paint;
+
   void dispose() {
     kept.dispose();
-    stub.dispose();
+    _shader.dispose();
+    if (!kIsWeb) stub.dispose();
   }
 
   void paintKept(Canvas c, [Paint? paint]) => c.drawImageRect(
@@ -144,15 +159,7 @@ class TicketHalves {
       colors: colour,
       indices: _triangles,
     );
-    final shader = ImageShader(
-      stub,
-      TileMode.clamp,
-      TileMode.clamp,
-      Matrix4.identity().storage,
-      filterQuality: FilterQuality.medium,
-    );
-    c.drawVertices(mesh, BlendMode.modulate, Paint()..shader = shader);
+    c.drawVertices(mesh, BlendMode.modulate, _paint);
     mesh.dispose();
-    shader.dispose();
   }
 }
