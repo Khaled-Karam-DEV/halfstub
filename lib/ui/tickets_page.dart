@@ -1,3 +1,4 @@
+import 'dart:io' show FileSystemException;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -6,7 +7,9 @@ import 'package:flutter/services.dart';
 
 import '../data/cloud.dart';
 import '../data/cupboard.dart';
+import '../data/desk.dart';
 import '../data/open_door.dart';
+import '../domain/box.dart';
 import 'demo_page.dart';
 import 'look.dart';
 import 'parts.dart';
@@ -43,61 +46,99 @@ class _TicketsPageState extends State<TicketsPage> {
 
   /// Each time a new one: the old code stops working.
   Future<void> _doorCode() async {
+    if (_busy) return;
     final night = widget.kept.night;
-    setState(() => _far = 'Asking the server');
-    String said;
+    setState(() {
+      _busy = true;
+      _far = 'Asking the server';
+    });
+    String? said;
     try {
-      final code = await newDoorCode(_mine!, night, widget.kept.door);
-      said =
-          'Door code: ${spaced(code)}. It lets a phone anywhere see the guests and tear tickets. Older codes no longer work.';
-    } on CloudSaysNo {
-      said = 'Only the phone that made this evening can make a door code.';
-    } on Exception {
+      final code = await newDoorCode(
+        _mine!,
+        night,
+        widget.kept.door,
+        sure: () async =>
+            mounted &&
+            await ask(
+              context,
+              'Make a new door code?',
+              'This cuts off every phone that joined with an older code. It has to join again with the new one.',
+              yes: 'New code',
+              no: 'Leave it',
+            ),
+      );
+      said = code == null
+          ? null
+          : 'Door code: ${spaced(code)}. It lets a phone anywhere see the guests and tear tickets. Older codes no longer work.';
+    } on CloudSaysNo catch (e) {
+      said = switch (e.why) {
+        'not_yours' => 'Only the phone that made this evening can make a door code.',
+        'too_many' => 'The server has as many evenings of yours as it can keep. Remove an old one first.',
+        _ => 'The server does not take this evening.',
+      };
+    } on Object {
       said = 'No internet. A door code needs it.';
     }
-    if (mounted) setState(() => _far = said);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _far = said;
+    });
   }
 
   Future<void> _openDoor() async {
     if (_busy) return;
     _busy = true;
-    // The port may have changed since this page was opened.
-    final now = (await widget.cupboard.all()).where((k) => k.night.id == widget.kept.night.id).firstOrNull;
-    final door = await OpenDoor.open(now ?? widget.kept, widget.cupboard, link: !kIsWeb, cloud: widget.cloud);
-    _busy = false;
+    final OpenDoor door;
+    try {
+      // The port may have changed since this page was opened.
+      final now = (await widget.cupboard.all()).where((k) => k.night.id == widget.kept.night.id).firstOrNull;
+      door = await OpenDoor.open(now ?? widget.kept, widget.cupboard, link: !kIsWeb, cloud: widget.cloud);
+    } on Object {
+      if (mounted) setState(() => _far = 'This evening could not be opened. Close the app and open it again.');
+      return;
+    } finally {
+      _busy = false;
+    }
     if (!mounted) return door.close();
     await Navigator.of(context).pushReplacement(up<void>(RealDoorPage(door: door)));
   }
 
+  /// Tickets this door tore while it was alone. Nobody else has them.
+  Future<int> _onlyHere() async {
+    if (widget.kept.isKeeper) return 0;
+    final n = widget.kept.night;
+    return Desk.restore(StubBox(n), await widget.cupboard.shelf(n.id).read()).length;
+  }
+
   Future<void> _remove() async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Paints.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-        title: Text('Remove this evening?', style: type(24, width: 85, weight: 800)),
-        content: Text(
+    if (_busy) return;
+    final alone = await _onlyHere();
+    if (!mounted) return;
+    final sure = await ask(
+      context,
+      'Remove this evening?',
+      '${alone == 0 ? '' : '${many(alone, 'ticket')} torn here ${alone == 1 ? 'is' : 'are'} not shared with the other doors yet, and would be lost. '}'
           'The names, the tickets and who came in are deleted from this phone${_mine == null ? '' : ' and from the server'}. This can’t be undone.',
-          style: type(17, weight: 450, height: 1.35),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text('Keep it', style: type(17, weight: 700)),
-          ),
-          CardButton('Remove', dark: true, onPressed: () => Navigator.of(context).pop(true)),
-        ],
-      ),
+      yes: 'Remove',
+      no: 'Keep it',
     );
-    if (sure != true) return;
+    if (!sure || _busy) return;
+    _busy = true;
     try {
-      if (_mine case final Cloud c) await c.ask('remove_night', {'night_id': widget.kept.night.id});
-    } on Exception {
+      if (_mine case final Cloud c) await removeNight(c, widget.kept.night.id);
+      await widget.cupboard.remove(widget.kept.night.id);
+      if (mounted) Navigator.of(context).pop();
+    } on CloudSaysNo {
+      if (mounted) setState(() => _far = 'The server did not accept this, so the evening is still here and there.');
+    } on FileSystemException {
+      if (mounted) setState(() => _far = 'This phone could not delete it. Try again.');
+    } on Object {
       if (mounted) setState(() => _far = 'No internet, so it can’t be removed from the server. Try again later.');
-      return;
+    } finally {
+      _busy = false;
     }
-    await widget.cupboard.remove(widget.kept.night.id);
-    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -131,7 +172,7 @@ class _TicketsPageState extends State<TicketsPage> {
                             Heading(night.title),
                             const SizedBox(height: 6),
                             Text(
-                              '${nightLine(night)}. ${many(night.tickets.length, 'ticket')}.',
+                              '${nightLine(night.poster)}. ${many(night.tickets.length, 'ticket')}.',
                               style: type(16.5, colour: Paints.quiet, weight: 450, height: 1.3),
                             ),
                             const SizedBox(height: 16),

@@ -27,6 +27,7 @@ class DoorPhone extends StatefulWidget {
     required this.window,
     required this.doors,
     this.onLeave,
+    this.onBack,
     this.server,
     super.key,
   });
@@ -37,6 +38,9 @@ class DoorPhone extends StatefulWidget {
   /// The page about the other doors. A real phone and the demo link up in different ways.
   final WidgetBuilder doors;
   final VoidCallback? onLeave;
+
+  /// The back button of the phone, when nothing is open that it could close. Without this the page just goes.
+  final VoidCallback? onBack;
 
   @override
   State<DoorPhone> createState() => DoorPhoneState();
@@ -61,18 +65,22 @@ class DoorPhoneState extends State<DoorPhone> {
   /// From the camera: many times a second for one ticket.
   void read(String code) {
     final now = DateTime.now();
-    if (_asking) return _glance.still(now);
+    if (_asking) {
+      _glance.still(code, now);
+      return;
+    }
     if (_glance.isNew(code, now)) unawaited(scan(code));
   }
 
   Future<void> scan(String code) async {
     if (_asking || code.trim().isEmpty) return;
+    _glance.saw(code, DateTime.now());
     _close?.cancel();
     setState(() => _asking = true);
     final slow = Timer(const Duration(milliseconds: 250), () => mounted ? setState(() => _slow = true) : null);
     final answer = await _desk.scan(code);
     slow.cancel();
-    _glance.still(DateTime.now());
+    _glance.saw(code, DateTime.now());
     if (!mounted) return;
     setState(() {
       _asking = _slow = false;
@@ -103,9 +111,10 @@ class DoorPhoneState extends State<DoorPhone> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: _home,
+    canPop: _home && widget.onBack == null,
     onPopInvokedWithResult: (gone, _) {
       if (gone) return;
+      if (_home) return widget.onBack?.call();
       _answer != null || _opened != null ? next() : _go(0);
     },
     child: ListenableBuilder(
@@ -121,7 +130,7 @@ class DoorPhoneState extends State<DoorPhone> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (alone) Band(_aloneWords),
+                  if (alone) Band(_aloneWords) else if (_farWords case final String words) Band(words),
                   Expanded(child: _body(context)),
                 ],
               ),
@@ -139,11 +148,20 @@ class DoorPhoneState extends State<DoorPhone> {
     _ => 'This door is alone. It lets guests in from its own list, and checks with the others later.',
   };
 
+  /// A far door has nobody but the server to ask. The phone that made the evening has its doors beside it.
+  String? get _farWords => switch (widget.server) {
+    CloudSync(maker: false, state: CloudState.away) =>
+      'No internet, so this door is alone. It lets guests in from its own list, and checks with the others later.',
+    CloudSync(maker: false, state: CloudState.closed) => 'This door is alone. $doorClosed',
+    CloudSync(maker: false, state: CloudState.refused) => 'This door is alone. The server does not take its tickets.',
+    _ => null,
+  };
+
   /// The door stays under an answer, so that its camera can already read the next ticket.
   Widget _body(BuildContext context) {
     final answer = _answer, opened = _opened;
     final over = answer != null
-        ? _AnswerView(answer, desk: _desk, onNext: next, key: ValueKey(_turn))
+        ? _AnswerView(answer, desk: _desk, server: widget.server, onNext: next, key: ValueKey(_turn))
         : (opened != null ? _opened_(opened) : null);
     return Stack(
       fit: StackFit.expand,
@@ -167,6 +185,7 @@ class DoorPhoneState extends State<DoorPhone> {
             slow: _slow,
             window: widget.window(context, read),
             onCode: scan,
+            busy: _asking,
             onLeave: widget.onLeave,
           ),
           1 => GuestsView(desk: _desk, onOpen: (t) => setState(() => _opened = t)),
@@ -181,7 +200,7 @@ class DoorPhoneState extends State<DoorPhone> {
   /// Found by name. Opening is not tearing: that needs a second, separate touch.
   Widget _opened_(Ticket t) {
     final night = _desk.box.night, said = _desk.box.check(t.code);
-    if (said != null) return _AnswerView(said, desk: _desk, onNext: next, next: 'Back');
+    if (said != null) return _AnswerView(said, desk: _desk, server: widget.server, onNext: next, next: 'Back');
     return Padding(
       padding: const EdgeInsets.all(Gap.page),
       child: Column(
@@ -213,10 +232,11 @@ class _WaitingTicket extends StatefulWidget {
     required this.slow,
     required this.window,
     required this.onCode,
+    required this.busy,
     this.onLeave,
   });
   final Desk desk;
-  final bool slow;
+  final bool slow, busy;
   final Widget window;
   final ValueChanged<String> onCode;
   final VoidCallback? onLeave;
@@ -238,7 +258,8 @@ class _WaitingTicketState extends State<_WaitingTicket> {
 
   void _send() {
     final code = _code.text;
-    if (code.trim().isEmpty) return;
+    // What was typed while the box is asked stays in the field.
+    if (code.trim().isEmpty || widget.busy) return;
     _code.clear();
     widget.onCode(code);
   }
@@ -386,7 +407,15 @@ class _WaitingTicketState extends State<_WaitingTicket> {
 }
 
 class _AnswerView extends StatelessWidget {
-  const _AnswerView(this.answer, {required this.desk, required this.onNext, this.next = 'Next guest', super.key});
+  const _AnswerView(
+    this.answer, {
+    required this.desk,
+    required this.onNext,
+    this.server,
+    this.next = 'Next guest',
+    super.key,
+  });
+  final CloudSync? server;
   final Answer answer;
   final Desk desk;
   final VoidCallback onNext;
@@ -394,7 +423,12 @@ class _AnswerView extends StatelessWidget {
 
   String get _below => switch (answer) {
     LetIn(:final tear) when !desk.isShared(tear) => 'Only this phone knows it yet. The other doors hear of it later.',
-    LetIn() => desk.doors.length > 1 ? 'Every door knows it' : 'Saved on this phone',
+    LetIn(:final tear) => switch (server) {
+      CloudSync(maker: false, state: != CloudState.fine) =>
+        'Only this phone knows it yet. The other doors hear of it later.',
+      final CloudSync s when !s.knows(tear) => 'Saved on this phone. Doors elsewhere hear of it through the server.',
+      _ => desk.doors.length > 1 || server != null ? 'Every door knows it' : 'Saved on this phone',
+    },
     AlreadyIn(:final first) => 'This ticket was torn at ${clock(first.at)}, ${doorName(first.door)}.',
     _ => '',
   };
@@ -465,7 +499,9 @@ class _AnswerView extends StatelessWidget {
     final (big, small) = switch (answer) {
       NoSuchTicket(:final code) => (
         'No such ticket',
-        'Nobody has the code ${shown(code)}. Read it again, or look the guest up by name.',
+        desk.standing == Standing.alone
+            ? 'Nobody tonight has the code ${shown(code)}. It may be for another evening: this door is alone and can’t ask.'
+            : 'Nobody has the code ${shown(code)}. Read it again, or look the guest up by name.',
       ),
       _ => ('Not saved', 'This phone can’t save, so nobody was let in. Free some space on it, or use another phone.'),
     };

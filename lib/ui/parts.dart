@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr/qr.dart';
 
+import '../domain/night.dart';
 import 'look.dart';
 
 /// Buttons are cut from the same card: square, flat, and they get darker when pressed.
@@ -129,6 +131,46 @@ class Band extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A question before something that can't be taken back, or that others would notice.
+Future<bool> ask(BuildContext context, String title, String text, {required String yes, required String no}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Paints.white,
+        scrollable: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        title: Text(title, style: type(24, width: 85, weight: 800)),
+        content: Text(text, style: type(17, weight: 450, height: 1.35)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(no, style: type(17, weight: 700)),
+          ),
+          CardButton(yes, dark: true, onPressed: () => Navigator.of(context).pop(true)),
+        ],
+      ),
+    ) ??
+    false;
+
+/// Lets in what the database lets in, and never half a letter. It waits while a word is still being put together.
+class Fits extends TextInputFormatter {
+  const Fits(this.most);
+  final int most;
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue old, TextEditingValue now) {
+    if (sizeOf(now.text) <= most || now.composing.isValid) return now;
+    var text = '', left = most;
+    for (final letter in now.text.characters) {
+      if ((left -= sizeOf(letter)) < 0) break;
+      text += letter;
+    }
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
 }
 
 /// A code on white, with the quiet edge that scanners need.

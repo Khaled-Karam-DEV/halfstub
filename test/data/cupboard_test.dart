@@ -30,7 +30,7 @@ void main() {
   });
 
   test('an evening is still there after the phone was off', () async {
-    final k = newKept(evening('one'), 'Front', others: [evening('two', n: 1)]);
+    final k = newKept(evening('one'), 'Front');
     await FileCupboard(a).put(k);
     final back = (await FileCupboard(a).all()).single;
     expect(jsonEncode(back.toJson()), jsonEncode(k.toJson()));
@@ -47,6 +47,63 @@ void main() {
     expect(a.listSync().length, 2);
     File('${a.listSync().whereType<Directory>().first.path}/night.json').writeAsStringSync('{"night":');
     expect((await c.all()).length, 1);
+  });
+
+  test('a ticket for an evening that was made later is known, and a removed evening is not', () async {
+    final c = FileCupboard(a);
+    await c.put(newKept(evening('sat'), 'Front'));
+    final fri = Night(
+      id: 'fri',
+      title: 'Friday',
+      venue: 'V',
+      startsAt: DateTime.utc(2027, 1, 15),
+      roll: 'red',
+      tickets: const [Ticket(id: 'f', code: 'FR77', guest: 'Secret', seat: '')],
+    );
+    await c.put(newKept(fri, 'Front'));
+    Future<OpenDoor> open() async =>
+        OpenDoor.open((await c.all()).firstWhere((k) => k.night.id == 'sat'), c, link: false);
+    final first = await open();
+    expect((await first.desk.scan('FR77') as NotTonight).night.title, 'Friday');
+    await c.remove('fri');
+    final again = await open();
+    expect(await again.desk.scan('FR77'), isA<NoSuchTicket>());
+    expect(await first.desk.scan('C1'), isA<CouldNotSave>(), reason: 'one evening has one desk, the last one');
+    expect(await again.desk.scan('C1'), isA<LetIn>());
+    await again.close();
+    await again.close();
+    for (final f in a.listSync(recursive: true).whereType<File>()) {
+      expect(f.readAsStringSync(), isNot(contains('Secret')));
+    }
+  });
+
+  test('closed and opened again while a door is calling: one ticket, one entry', () async {
+    final first = FileCupboard(a), second = FileCupboard(b);
+    await first.put(newKept(evening('sat', n: 40), 'Front'));
+    var box = await OpenDoor.open((await first.all()).single, first);
+    final port = (await first.all()).single.port;
+    final side = await OpenDoor.join(Invite(addresses: ['127.0.0.1'], port: port, key: box.key!), 'Side', second);
+    for (var i = 0; i < 12; i++) {
+      // At another moment of the call each time.
+      final closing = box.close();
+      (side.desk as DoorDesk).callNow();
+      await Future<void>.delayed(Duration(milliseconds: i));
+      box = await OpenDoor.open((await first.all()).single, first);
+      await closing;
+      (side.desk as DoorDesk).callNow();
+      await Future<void>.delayed(Duration(milliseconds: 3 * i));
+      final here = await box.desk.scan('C$i'), there = await side.desk.scan('C$i');
+      expect(here, isA<LetIn>());
+      // Alone it may let the guest in as well, but then it says so.
+      if (there case LetIn(:final tear)) expect(tear.alone, isTrue, reason: 'round $i');
+    }
+    expect((await first.all()).single.port, port, reason: 'the door still finds it');
+    for (var i = 0; i < 100 && (side.desk.unshared > 0 || side.desk.standing != Standing.joined); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect((side.desk.unshared, box.desk.box.count), (0, 12));
+    await side.close();
+    await box.close();
   });
 
   test('two phones for real: join, tear, switch both off, find each other again', () async {

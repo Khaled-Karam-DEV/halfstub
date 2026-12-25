@@ -82,6 +82,31 @@ void main() {
     await sub.cancel();
   });
 
+  test('one silent stranger does not keep the doors out', () async {
+    final rude = [for (var i = 0; i < 40; i++) await Socket.connect(here, server.port, sourceAddress: '127.0.0.2')];
+    for (final s in rude) {
+      unawaited(s.drain<void>().catchError((Object _) {}));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final good = await callBox(invite());
+    await good.close();
+    for (final s in rude) {
+      s.destroy();
+    }
+  });
+
+  test('whoever is still shaking hands when the box closes is not let in', () async {
+    var came = 0;
+    final sub = lines.stream.listen((_) => came++);
+    // ignore: close_sinks, the server hangs up, which is what this is about
+    final slow = await Socket.connect(here, server.port), over = slow.drain<void>().catchError((Object _) {});
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await server.close();
+    await over.timeout(const Duration(seconds: 1), onTimeout: () => fail('it still waits'));
+    expect(came, 0);
+    await sub.cancel();
+  });
+
   test('a recorded talk can not be played again, and equal words look different', () async {
     // A listener in the middle that writes down what the door says.
     final heard = <List<int>>[];

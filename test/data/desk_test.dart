@@ -64,7 +64,7 @@ class Hall {
     phone: 'phone $name',
     times: quick,
     now: now,
-    shelf: (_, _) async => doorShelves[name] ??= MemoryShelf(),
+    shelf: (_) async => doorShelves[name] ??= MemoryShelf(),
   );
 
   Future<void> breakLines() async {
@@ -74,6 +74,33 @@ class Hall {
     }
     open.clear();
     await wait(10);
+  }
+}
+
+class _Heard implements Line {
+  _Heard(this._line, this._said);
+  final Line _line;
+  final List<Message> _said;
+  @override
+  Stream<Message> get incoming => _line.incoming.map((m) {
+    _said.add(m);
+    return m;
+  });
+  @override
+  void send(Message m) => _line.send(m);
+  @override
+  Future<void> close() => _line.close();
+}
+
+/// Counts how often the disk had to work, and takes a moment each time, like a real one.
+class CountingShelf extends MemoryShelf {
+  int times = 0;
+  Duration each = Duration.zero;
+  @override
+  Future<void> writeAll(List<Message> lines) async {
+    times++;
+    await Future<void>.delayed(each);
+    return super.writeAll(lines);
   }
 }
 
@@ -237,6 +264,128 @@ void main() {
     expect(await side.scan('C1'), isA<LetIn>(), reason: 'its own night goes on');
   });
 
+  test('a closed box answers nobody any more', () async {
+    final side = await hall.door('Side'), old = hall.box;
+    await hall.breakLines();
+    old.dispose();
+    final (a, b) = MemoryLine.pair(delay: Duration.zero);
+    old.attach(a);
+    b.send({'hello': 'Side', 'phone': 'phone Side', 'has': 'sat'});
+    expect(
+      await b.incoming.isEmpty.timeout(const Duration(milliseconds: 100), onTimeout: () => false),
+      isTrue,
+      reason: 'it hangs up at once, without a word',
+    );
+    expect(await old.scan('C1'), isA<CouldNotSave>());
+    await old.learn([Tear(id: 'x', ticket: 'sat-1', door: 'S', at: DateTime.utc(2027))], []);
+    expect(hall.shelf.lines, isEmpty, reason: 'the evening may be open again beside it, with the same file');
+    side.dispose();
+    expect(await side.scan('C1'), isA<CouldNotSave>());
+    expect(hall.doorShelves['Side']!.lines, isEmpty);
+  });
+
+  test('a thousand tears from the server do not keep a guest waiting', () async {
+    final shelf = CountingShelf()..each = const Duration(milliseconds: 5);
+    final box = await KeeperDesk.open(night: night(1001), door: 'Front', shelf: shelf);
+    final at = DateTime.utc(2027),
+        tears = [for (var i = 0; i < 1000; i++) Tear(id: 't$i', ticket: 'sat-$i', door: 'S', at: at)];
+    final learned = box.learn(tears, [
+      Clash(
+        kept: tears[3],
+        extra: Tear(id: 'e', ticket: 'sat-3', door: 'F', at: at),
+      ),
+    ]);
+    expect(await box.scan('C1000'), isA<LetIn>());
+    await learned;
+    expect((shelf.times, box.box.count, box.box.clashes.length), (2, 1001, 1));
+    await box.learn(tears, []);
+    expect(shelf.times, 2, reason: 'nothing new, nothing to write');
+  });
+
+  test('a guest at the box gets in between the late tears of another door', () async {
+    final shelf = CountingShelf(), box = await KeeperDesk.open(night: night(101), door: 'Front', shelf: shelf);
+    final (a, b) = MemoryLine.pair(delay: Duration.zero);
+    final got = <Message>[];
+    b.incoming.listen(got.add);
+    box.attach(a);
+    shelf.each = const Duration(milliseconds: 10);
+    b
+      ..send({'hello': 'Side', 'phone': 'p'})
+      ..send({
+        'late': [
+          for (var i = 0; i < 100; i++)
+            Tear(id: 't$i', ticket: 'sat-$i', door: 'Side', at: DateTime.utc(2027)).toJson(),
+        ],
+        'sent': DateTime.now().toUtc().toIso8601String(),
+      });
+    await until(() => shelf.times == 3, 'the late ones are being written');
+    expect(await box.scan('C100'), isA<LetIn>());
+    expect(box.box.count, lessThan(20));
+    await until(() => got.any((m) => m['settled'] != null), 'all settled');
+    expect(box.box.count, 101);
+  });
+
+  test('what a joined door could not write down is written later', () async {
+    final side = await hall.door('Side'), shelf = hall.doorShelves['Side']!..full = true;
+    expect(await side.scan('C1'), isA<LetIn>());
+    await hall.box.scan('C2');
+    await until(() => side.box.count == 2, 'it knows both');
+    expect(shelf.lines, isEmpty);
+    shelf.full = false;
+    await until(() => shelf.lines.length == 2, 'written at the next word of the box');
+    await hall.breakLines();
+    side.dispose();
+    final back = await DoorDesk.reopen(
+      night: night(),
+      dial: () => throw const LineLost(),
+      door: 'Side',
+      phone: 'p',
+      shelf: shelf,
+      times: quick,
+    );
+    expect(await back.scan('C1'), isA<AlreadyIn>());
+  });
+
+  test('another evening: the door asks the box, and no name of that evening ever leaves it', () async {
+    final other = Night(
+      id: 'fri',
+      title: 'Salt and Rope',
+      venue: 'V',
+      startsAt: DateTime.utc(2027, 1, 15, 20),
+      roll: 'green',
+      tickets: const [Ticket(id: 'f1', code: 'FR77', guest: 'Secret Guest', seat: 'Z9')], //
+    );
+    hall.box = await KeeperDesk.open(night: night(), others: [other], door: 'Front', shelf: hall.shelf, times: quick);
+    final said = <Message>[];
+    final side = await DoorDesk.join(
+      dial: () async => _Heard(await hall.dial(), said),
+      door: 'Side',
+      phone: 'p',
+      times: quick,
+      shelf: (_) async => MemoryShelf(),
+    );
+    expect((await side.scan('fr-77') as NotTonight).night.title, 'Salt and Rope');
+    expect((await hall.box.scan('FR77') as NotTonight).night.roll, 'green');
+    expect(await side.scan('FR78'), isA<NoSuchTicket>());
+    expect('$said', allOf(contains('Salt and Rope'), isNot(contains('Secret Guest')), isNot(contains('Z9'))));
+    expect('$said'.split('FR77').length, 2, reason: 'only the code that was asked for comes back');
+    await hall.breakLines();
+    expect(await side.scan('FR77'), isA<NoSuchTicket>(), reason: 'alone it does not know');
+  });
+
+  test('two doors can not have one name, but a door that comes back keeps its own', () async {
+    final side = await hall.door('Side');
+    for (final name in ['side ', 'FRONT']) {
+      await expectLater(
+        DoorDesk.join(dial: hall.dial, door: name, phone: 'new', times: quick, shelf: (_) async => MemoryShelf()),
+        throwsA(isA<NameTaken>()),
+        reason: name,
+      );
+    }
+    side.dialThis(hall.dial);
+    await until(() => side.standing == Standing.joined, 'the same phone may');
+  });
+
   test('strange messages change nothing', () async {
     final line = await hall.dial();
     for (final m in <Message>[
@@ -278,6 +427,7 @@ void main() {
         times: const DeskTimes(redial: Duration(milliseconds: 20)),
       );
       final live = <Line>[];
+      var down = false;
       final server = await BoxServer.open(
         key: randomBytes(32),
         on: InternetAddress.loopbackIPv4,
@@ -291,18 +441,26 @@ void main() {
       for (final name in ['Side', 'Back', 'Stage']) {
         doors.add(
           await DoorDesk.join(
-            dial: () => callBox(invite),
+            dial: () async => down ? throw const LineLost() : await callBox(invite),
             door: name,
             phone: name,
             times: const DeskTimes(redial: Duration(milliseconds: 20)),
-            shelf: (_, _) async => MemoryShelf(),
+            shelf: (_) async => MemoryShelf(),
           ),
         );
       }
       final entries = <String, List<Tear>>{};
       var over = false;
       final r = Random(5);
+      // First nobody hears anybody for a moment, so that some guests are let in twice for sure.
+      down = true;
+      for (final l in [...live]) {
+        await l.close();
+      }
+      live.clear();
       final cutter = () async {
+        await wait(150);
+        down = false;
         while (!over) {
           await wait(120);
           if (live.isNotEmpty) await live.removeAt(r.nextInt(live.length)).close();

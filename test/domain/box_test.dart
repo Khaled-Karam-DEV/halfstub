@@ -45,7 +45,7 @@ void main() {
   });
 
   test('another evening is not the same as an unknown code', () {
-    expect((box.check('FRY2')! as NotTonight).night.id, 'fri');
+    expect((box.check('fry-2')! as NotTonight).night.title, 'N fri');
     expect((box.check(' zz-9 ')! as NoSuchTicket).code, 'ZZ9');
     expect((box.check('')! as NoSuchTicket).code, '');
   });

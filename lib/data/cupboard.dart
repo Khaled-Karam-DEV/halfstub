@@ -12,17 +12,8 @@ import 'shelf.dart';
 
 /// One evening on this phone, and the part this phone has in it.
 class Kept {
-  const Kept({
-    required this.night,
-    required this.door,
-    this.others = const [],
-    this.key,
-    this.port = 0,
-    this.invite,
-    this.visitor = false,
-  });
+  const Kept({required this.night, required this.door, this.key, this.port = 0, this.invite, this.visitor = false});
   final Night night;
-  final List<Night> others;
   final String door;
 
   /// Only on the phone that keeps the box: the key for the other doors, and where they find it.
@@ -39,7 +30,6 @@ class Kept {
   Kept copy({int? port, Invite? invite, String? door}) => Kept(
     night: night,
     door: door ?? this.door,
-    others: others,
     key: key,
     port: port ?? this.port,
     invite: invite ?? this.invite,
@@ -48,7 +38,6 @@ class Kept {
 
   Message toJson() => {
     'night': night.toJson(),
-    'others': [for (final n in others) n.toJson()],
     'door': door,
     if (key != null) 'key': base64Url.encode(key!),
     'port': port,
@@ -58,21 +47,10 @@ class Kept {
 
   static Kept? read(Object? j) {
     if (j case {'night': final Object night, 'door': final String door, 'port': final int port}) {
-      final n = Night.read(night), others = j['others'], key = j['key'], invite = j['invite'];
+      final n = Night.read(night), key = j['key'], invite = j['invite'];
       final box = key is String ? base64Url.decode(key) : null, to = invite is String ? Invite.read(invite) : null;
       if (n == null || (box == null && to == null)) return null;
-      return Kept(
-        night: n,
-        door: door,
-        others: [
-          if (others is List<Object?>)
-            for (final o in others) ?Night.read(o),
-        ],
-        key: box,
-        port: port,
-        invite: to,
-        visitor: j['visitor'] == true,
-      );
+      return Kept(night: n, door: door, key: box, port: port, invite: to, visitor: j['visitor'] == true);
     }
     return null;
   }
@@ -158,7 +136,7 @@ class FileCupboard implements Cupboard {
 
   @override
   Future<void> remove(String night) async {
-    _shelves.remove(night);
+    await _shelves.remove(night)?.idle();
     final d = _folder(night);
     if (d.existsSync()) await d.delete(recursive: true);
   }
@@ -177,5 +155,5 @@ class FileCupboard implements Cupboard {
 }
 
 /// A new evening on this phone, with the box here.
-Kept newKept(Night night, String door, {List<Night> others = const [], bool visitor = false}) =>
-    Kept(night: night, door: door, others: others, key: randomBytes(32), visitor: visitor);
+Kept newKept(Night night, String door, {bool visitor = false}) =>
+    Kept(night: night, door: door, key: randomBytes(32), visitor: visitor);

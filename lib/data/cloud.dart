@@ -37,26 +37,58 @@ Future<String?> _make(Cloud c, Night night, String door) async {
   }
 }
 
-Future<String> newDoorCode(Cloud c, Night night, String door) async {
+/// A new code cuts off every phone that came in with an older one, so [sure] is asked before.
+/// Null when the answer was no.
+Future<String?> newDoorCode(Cloud c, Night night, String door, {required Future<bool> Function() sure}) async {
   final first = await _make(c, night, door);
-  return first ?? (await _yes(c, 'new_door_code', {'night_id': night.id}))['code']! as String;
+  if (first != null) return first;
+  if (!await sure()) return null;
+  if (await _yes(c, 'new_door_code', {'night_id': night.id}) case {'code': final String code}) return code;
+  throw const FormatException('no code');
+}
+
+/// Takes the evening off the server. That it is not there, or was never put there, is also fine.
+Future<void> removeNight(Cloud c, String night) async {
+  try {
+    await _yes(c, 'remove_night', {'night_id': night});
+  } on CloudSaysNo catch (e) {
+    if (e.why != 'not_yours') rethrow;
+  }
 }
 
 /// A phone somewhere else gets the evening over the internet, and keeps a box of its own.
 /// The boxes meet on the server.
 Future<Kept> joinByCode(Cloud c, String code, String door, Cupboard cupboard) async {
   final id = (await _yes(c, 'join_night', {'door_code': code, 'door_name': door}))['night'];
-  final night = Night.read((await _yes(c, 'open_night', {'night_id': id}))['night']);
+  final m = await _yes(c, 'open_night', {'night_id': id}), night = Night.read(m['night']);
   if (night == null) throw const FormatException('not a night');
   for (final k in await cupboard.all()) {
     if (k.night.id == night.id && k.isKeeper) return k;
   }
+  // Who is in already, before the evening can be opened here. The internet may be gone a moment from now.
+  await cupboard.shelf(night.id).writeAll([
+    for (final j in m['tears']! as List<Object?>)
+      if (Tear.read(j) case final Tear t) {'kept': t.toJson()},
+    for (final j in m['clashes']! as List<Object?>)
+      if (Clash.read(j) case final Clash x) {'clash': x.toJson()},
+  ]);
   final kept = newKept(night, door, visitor: true);
   await cupboard.put(kept);
   return kept;
 }
 
-enum CloudState { fine, away, closed }
+enum CloudState {
+  fine,
+
+  /// No internet, or no answer. It tries again.
+  away,
+
+  /// The code was changed, or the evening was removed.
+  closed,
+
+  /// The server does not take this evening, and would not take it the next time either.
+  refused,
+}
 
 /// Brings the tears of one box to the server and the others back. The door never waits for it.
 class CloudSync extends ChangeNotifier {
@@ -77,6 +109,9 @@ class CloudSync extends ChangeNotifier {
   final DateTime Function() _now;
 
   final _there = <String>{};
+
+  /// Tears the server has no ticket for, or can't read.
+  int unwanted = 0;
   int _tearsAt = 0, _clashesAt = 0;
   bool _made = false, _running = false, _again = false, _gone = false;
   Timer? _timer;
@@ -90,6 +125,12 @@ class CloudSync extends ChangeNotifier {
   ];
   int get waiting => _missing.length;
 
+  /// The boxes elsewhere can know this tear.
+  bool knows(Tear t) => _there.contains(t.id);
+
+  /// Nothing more is asked in these two.
+  bool get _over => state == CloudState.closed || state == CloudState.refused;
+
   void start() {
     _desk.addListener(_look);
     unawaited(run());
@@ -102,7 +143,7 @@ class CloudSync extends ChangeNotifier {
   /// One round: hear what is new, then tell what is missing there. In this order a phone that was
   /// away for an hour first learns who is in already.
   Future<void> run() async {
-    if (_gone || state == CloudState.closed) return;
+    if (_gone || _over) return;
     if (_running) {
       _again = true;
       return;
@@ -121,8 +162,12 @@ class CloudSync extends ChangeNotifier {
         }
         now = CloudState.fine;
       } while (_again && !_gone);
-    } on CloudSaysNo {
-      now = CloudState.closed;
+    } on CloudSaysNo catch (e) {
+      now = switch (e.why) {
+        'not_yours' => CloudState.closed,
+        'sign_in' => CloudState.away,
+        _ => CloudState.refused,
+      };
     } on Object {
       // No network, a full disk, or an answer nobody can read: the door goes on, and this tries again.
       now = CloudState.away;
@@ -132,7 +177,7 @@ class CloudSync extends ChangeNotifier {
     if (_gone) return;
     state = now;
     notifyListeners();
-    if (state != CloudState.closed) _timer = Timer(every, run);
+    if (!_over) _timer = Timer(every, run);
   }
 
   Future<void> _hear() async {
@@ -163,6 +208,7 @@ class CloudSync extends ChangeNotifier {
     if (said.length != list.length) throw const FormatException('answers');
     // Also what the server did not want: asking for ever does not make it better.
     _there.addAll(list.map((t) => t.id));
+    unwanted += said.where((s) => s == 'broken' || s == 'stranger').length;
     if (said.contains('clash')) _again = true;
   }
 

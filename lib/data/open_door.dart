@@ -23,11 +23,26 @@ class OpenDoor {
   /// The key of the box, on the phone that keeps it.
   Uint8List? get key => _kept.key;
 
+  /// One evening has one desk. Two at a time would each let a ticket in.
+  static final _open = <(Cupboard, String), OpenDoor>{};
+  (Cupboard, String) get _at => (cupboard, _kept.night.id);
+
   static Future<OpenDoor> open(Kept kept, Cupboard cupboard, {bool link = true, Cloud? cloud}) async {
+    final done = _last.then((_) async {
+      // Its page may still be on the way out. Waiting also frees the port, so that the other doors find this phone.
+      await _open[(cupboard, kept.night.id)]?.close();
+      return _open[(cupboard, kept.night.id)] = await _make(kept, cupboard, link: link, cloud: cloud);
+    });
+    _last = done.then((_) {}, onError: (Object _) {});
+    return done;
+  }
+
+  static Future<void> _last = Future.value();
+
+  static Future<OpenDoor> _make(Kept kept, Cupboard cupboard, {required bool link, Cloud? cloud}) async {
     if (!kept.isKeeper) {
       final desk = await DoorDesk.reopen(
         night: kept.night,
-        others: kept.others,
         dial: () => callBox(kept.invite!),
         door: kept.door,
         phone: await cupboard.phone(),
@@ -37,7 +52,11 @@ class OpenDoor {
     }
     final desk = await KeeperDesk.open(
       night: kept.night,
-      others: kept.others,
+      // Looked up each time: an evening made later counts, and a removed one is gone.
+      others: [
+        for (final k in await cupboard.all())
+          if (k.isKeeper && k.night.id != kept.night.id) k.night,
+      ],
       door: kept.door,
       shelf: cupboard.shelf(kept.night.id),
     );
@@ -63,19 +82,21 @@ class OpenDoor {
   /// Reads the code of the box phone, gets the evening from it, and keeps it here.
   static Future<OpenDoor> join(Invite invite, String door, Cupboard cupboard) async {
     late Kept kept;
-    final mine = {for (final k in await cupboard.all()) k.night.id: k};
+    final all = await cupboard.all(), mine = {for (final k in all) k.night.id: k};
+    if (all.any((k) => k.isKeeper && '${k.key}' == '${invite.key}')) throw const ThisIsTheBox();
     final desk = await DoorDesk.join(
       dial: () => callBox(invite),
       door: door,
       phone: await cupboard.phone(),
-      shelf: (Night night, List<Night> others) async {
+      shelf: (Night night) async {
         if (mine[night.id]?.isKeeper ?? false) throw const ThisIsTheBox();
-        kept = Kept(night: night, door: door, others: others, invite: invite);
+        await _open[(cupboard, night.id)]?.close();
+        kept = Kept(night: night, door: door, invite: invite);
         await cupboard.put(kept);
         return cupboard.shelf(night.id);
       },
     );
-    return OpenDoor._(desk, kept, cupboard, null);
+    return _open[(cupboard, kept.night.id)] = OpenDoor._(desk, kept, cupboard, null);
   }
 
   /// The box phone has another address now. Nothing that was torn here is lost.
@@ -99,10 +120,17 @@ class OpenDoor {
     }
   }
 
-  Future<void> close() async {
+  /// Safe to do twice.
+  Future<void> close() => _closing ??= _close();
+  Future<void>? _closing;
+
+  Future<void> _close() async {
     server?.dispose();
     desk.dispose();
     await _server?.close();
+    // A line that is written after the evening was removed would bring its folder back.
+    await cupboard.shelf(_kept.night.id).idle();
+    if (identical(_open[_at], this)) _open.remove(_at);
   }
 }
 

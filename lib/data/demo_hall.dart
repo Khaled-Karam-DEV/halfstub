@@ -52,7 +52,7 @@ class DemoHall extends ChangeNotifier {
       dial: hall._dial,
       door: 'Side',
       phone: 'side',
-      shelf: (_, _) async => MemoryShelf(),
+      shelf: (_) async => MemoryShelf(),
       times: times,
       now: hall.now,
     );

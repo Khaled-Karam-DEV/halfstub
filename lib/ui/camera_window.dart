@@ -50,7 +50,7 @@ class _CameraWindowState extends State<CameraWindow> {
       controller: camera,
       onDetect: (found) {
         for (final b in found.barcodes) {
-          if (b.rawValue case final String code when code.isNotEmpty) return widget.onRead(code);
+          if (b.rawValue case final String code when code.isNotEmpty) widget.onRead(code);
         }
       },
       placeholderBuilder: (_) => const ColoredBox(color: Paints.dusk),

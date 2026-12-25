@@ -10,7 +10,7 @@ import 'line.dart';
 
 /// Said by both sides before anything else, so that two versions never misunderstand each other.
 const _hello = [0x48, 0x53, 0x54, 1];
-const _saltSize = 16, _macSize = 16, _maxMessage = 4 << 20, _maxWaiting = 8 << 20;
+const _saltSize = 16, _macSize = 16, _maxMessage = 4 << 20, _maxProof = 256, _maxWaiting = 8 << 20;
 
 Uint8List randomBytes(int n) {
   final r = Random.secure();
@@ -58,7 +58,7 @@ class SecretLine implements Line {
         final line = SecretLine._(socket, host ? fromHost : fromDoor, host ? fromDoor : fromHost, bytes);
         // Each side proves the key before anybody says a name.
         line.send(const {'proof': true});
-        final proof = await line._read(0);
+        final proof = await line._read(0, _maxProof);
         if (proof['proof'] != true) throw const FormatException('no proof');
         return line;
       }().timeout(patience);
@@ -71,9 +71,9 @@ class SecretLine implements Line {
 
   static Uint8List _nonce(int n) => (ByteData(12)..setUint64(4, n)).buffer.asUint8List();
 
-  Future<Message> _read(int n) async {
+  Future<Message> _read(int n, [int most = _maxMessage]) async {
     final size = ByteData.sublistView(await _bytes.take(4)).getUint32(0);
-    if (size < _macSize || size > _maxMessage) throw const FormatException('size');
+    if (size < _macSize || size > most) throw const FormatException('size');
     final body = await _bytes.take(size), cut = size - _macSize;
     final box = SecretBox(body.sublist(0, cut), nonce: _nonce(n), mac: Mac(body.sublist(cut)));
     return jsonDecode(utf8.decode(await _aes.decrypt(box, secretKey: _theirs))) as Message;

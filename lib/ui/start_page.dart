@@ -74,6 +74,8 @@ class _StartPageState extends State<StartPage> {
       final door = await OpenDoor.open(k, widget.cupboard, link: !kIsWeb, cloud: widget.cloud);
       if (!mounted) return unawaited(door.close());
       await _go(RealDoorPage(door: door));
+    } on Object {
+      if (mounted) setState(() => _failed = true);
     } finally {
       _opening = false;
     }
@@ -113,7 +115,8 @@ class _StartPageState extends State<StartPage> {
                       for (final k in all ?? const <Kept>[])
                         _NightCard(
                           title: k.night.title,
-                          line: '${nightLine(k.night)}\n${doorName(k.door)}, ${many(k.night.tickets.length, 'ticket')}',
+                          line:
+                              '${nightLine(k.night.poster)}\n${doorName(k.door)}, ${many(k.night.tickets.length, 'ticket')}',
                           roll: k.night.roll,
                           onOpen: () => _open(k),
                           onTickets: () => _go(TicketsPage(kept: k, cupboard: widget.cupboard, cloud: widget.cloud)),

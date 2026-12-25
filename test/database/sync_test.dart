@@ -28,7 +28,7 @@ void main() {
   test('three boxes in three places, racing for the same tickets, end up the same', () async {
     final n = aNight(60), night = Night.read(n.json)!;
     final organiser = PostgresCloud(await Phone.open());
-    final code = await newDoorCode(organiser, night, 'Front');
+    final code = (await newDoorCode(organiser, night, 'Front', sure: () async => false))!;
     final desks = [await KeeperDesk.open(night: night, door: 'Front', shelf: MemoryShelf())];
     final syncs = [CloudSync(desks.first, organiser, maker: true, every: const Duration(milliseconds: 40))];
     for (final door in ['Side', 'Back']) {

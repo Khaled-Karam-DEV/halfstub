@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +42,13 @@ void main() {
     Directory(f.path).deleteSync();
     await s.write({'n': 2});
     expect((await s.read()).single, {'n': 2});
+  });
+
+  test('idle waits for the last line, and for one that comes right after it', () async {
+    final f = File('${dir.path}/night.jsonl'), s = FileShelf(f);
+    unawaited(s.write({'n': 1}).then((_) => s.write({'n': 2})));
+    await s.idle();
+    expect(f.readAsLinesSync().where((l) => l.isNotEmpty), hasLength(2));
   });
 
   test('the box opens again as it was', () async {

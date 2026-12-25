@@ -81,7 +81,7 @@ class _JoinPageState extends State<JoinPage> {
       };
     } on CantSave {
       said = 'This phone can’t save. Free some space on it, or use another phone.';
-    } on Exception {
+    } on Object {
       said = 'No internet. A phone next to the first one can join without it, with the code above.';
     }
     if (!mounted) return unawaited(door?.close());
@@ -108,11 +108,13 @@ class _JoinPageState extends State<JoinPage> {
       door = await OpenDoor.join(invite, _door.text.trim(), widget.cupboard);
     } on BoxFull {
       said = 'Eight doors is the most, and all eight are there.';
+    } on NameTaken {
+      said = 'Another door is called ${_door.text.trim()} already. Give this one its own name.';
     } on ThisIsTheBox {
       said = 'This phone already keeps the box of that evening. Open it from the first page.';
     } on CantSave {
       said = 'This phone can’t save. Free some space on it, or use another phone.';
-    } on Exception {
+    } on Object {
       said =
           'The other phone did not answer. Both have to be in the same Wi-Fi, and many guest networks keep phones '
           'apart. A hotspot on one of the two always works.';
@@ -138,7 +140,7 @@ class _JoinPageState extends State<JoinPage> {
       if (widget.again == null) ...[
         TextField(
           controller: _door,
-          maxLength: Limits.door,
+          inputFormatters: const [Fits(Limits.door)],
           textCapitalization: TextCapitalization.words,
           style: type(18, colour: Paints.white, weight: 600),
           cursorColor: Paints.white,

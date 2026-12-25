@@ -17,12 +17,16 @@ class GuestList {
       if (raw.trim().isEmpty) continue;
       final parts = _split(raw), name = parts.first, seat = parts.length > 1 ? parts[1] : '';
       if (guests.isEmpty && line == 1 && _heads.contains(name.toLowerCase())) continue;
+      final more = parts.skip(2).where((p) => p.isNotEmpty);
       if (name.isEmpty) {
         problems.add('Line $line has no name');
-      } else if (name.length > Limits.name) {
+      } else if (more.isNotEmpty) {
+        // With "First, Last, Seat" the last name would be printed as the seat.
+        problems.add('Line $line: only a name and a seat fit, and “${startOf(more.first, 20)}” is a third thing');
+      } else if (sizeOf(name) > Limits.name) {
         problems.add('Line $line: the name is longer than ${Limits.name} letters');
-      } else if (seat.length > Limits.seat) {
-        problems.add('Line $line: the seat “${seat.substring(0, Limits.seat)}…” is longer than ${Limits.seat} letters');
+      } else if (sizeOf(seat) > Limits.seat) {
+        problems.add('Line $line: the seat “${startOf(seat, Limits.seat)}…” is longer than ${Limits.seat} letters');
       } else if (seat.isNotEmpty && taken.containsKey(seat.toLowerCase())) {
         problems.add('Line $line: seat $seat is already on line ${taken[seat.toLowerCase()]}');
       } else {
@@ -36,7 +40,7 @@ class GuestList {
     return GuestList(guests, problems);
   }
 
-  static const _heads = {'name', 'guest', 'guest name', 'full name'};
+  static const _heads = {'name', 'guest', 'guest name', 'full name', 'first name', 'firstname', 'first'};
 
   /// A tab from a sheet, else a semicolon, else a comma. "Haddad, Noor" in quotes is one name.
   static List<String> _split(String raw) {

@@ -14,6 +14,9 @@ import 'package:halfstub/domain/night.dart';
 class FakeCloud implements Cloud {
   Night? night;
   bool broken = false, closed = false, nonsense = false;
+
+  /// The answer to everything, when it is set.
+  String? no;
   final asked = <String>[];
   final tears = <Tear>[], clashes = <Clash>[];
 
@@ -23,6 +26,7 @@ class FakeCloud implements Cloud {
     await Future<void>.delayed(Duration.zero);
     if (broken) throw TimeoutException('no internet');
     if (nonsense) return {'tears': 4};
+    if (no != null) return {'no': no};
     if (function == 'make_night') {
       if (night != null) return {'no': 'exists'};
       night = Night.read(args['night']);
@@ -32,7 +36,12 @@ class FakeCloud implements Cloud {
     if (closed) return {'no': 'not_yours'};
     return switch (function) {
       'join_night' => {'night': night!.id},
-      'open_night' => {'night': night!.toJson()},
+      'open_night' => {
+        'night': night!.toJson(),
+        'tears': [for (final t in tears) t.toJson()],
+        'clashes': [for (final c in clashes) c.toJson()],
+      },
+      'new_door_code' => {'code': 'NEWCODE23456'},
       'news' => {
         'tears': [for (final t in tears.skip(args['tears_after']! as int)) t.toJson()],
         'clashes': [for (final c in clashes.skip(args['clashes_after']! as int)) c.toJson()],
@@ -46,7 +55,9 @@ class FakeCloud implements Cloud {
     };
   }
 
+  bool strange = false;
   String _put(Tear t) {
+    if (strange) return 'stranger';
     if (tears.any((x) => x.id == t.id) || clashes.any((c) => c.extra.id == t.id)) return 'again';
     for (final x in tears) {
       if (x.ticket != t.ticket) continue;
@@ -131,6 +142,68 @@ void main() {
     await s.run();
     expect(c.asked.length, before, reason: 'it does not go on asking');
     await expectLater(joinByCode(c, 'ABCD23456789', 'Side', far), throwsA(isA<CloudSaysNo>()));
+  });
+
+  test('who was in before a far phone joined is known there at once, also when the internet goes', () async {
+    final c = FakeCloud(), a = await keeper('Front'), b = await keeper('Side'), far = MemoryCupboard();
+    await a.scan(code(1));
+    await b.scan(code(1));
+    await a.scan(code(2));
+    await sync(a, c).run();
+    await sync(b, c, maker: false).run();
+    final kept = await joinByCode(c, 'ABCD23456789', 'Back', far);
+    c.broken = true;
+    final d = await KeeperDesk.open(night: kept.night, door: 'Back', shelf: far.shelf(kept.night.id));
+    expect(await d.scan(code(1)), isA<AlreadyIn>());
+    expect(await d.scan(code(2)), isA<AlreadyIn>());
+    expect(d.box.clashes, hasLength(1));
+  });
+
+  test('a new door code cuts others off, so it is asked first, and only then', () async {
+    final c = FakeCloud();
+    var asked = 0;
+    Future<String?> make({required bool yes}) => newDoorCode(
+      c,
+      demoNight,
+      'Front',
+      sure: () async {
+        asked++;
+        return yes;
+      },
+    );
+    expect((await make(yes: false), asked), ('ABCD23456789', 0), reason: 'nobody can have an older one');
+    expect((await make(yes: false), asked), (null, 1));
+    expect(c.asked, isNot(contains('new_door_code')));
+    expect((await make(yes: true), asked), ('NEWCODE23456', 2));
+  });
+
+  test('a no is told apart: another code, a refused evening, and no account yet', () async {
+    for (final (no, state, more) in [
+      ('not_yours', CloudState.closed, 0),
+      ('too_many', CloudState.refused, 0),
+      ('sign_in', CloudState.away, 1),
+    ]) {
+      final c = FakeCloud()..no = no, s = sync(await keeper('Front'), c);
+      await s.run();
+      expect(s.state, state, reason: no);
+      final before = c.asked.length;
+      await s.run();
+      expect(c.asked.length - before, more, reason: no);
+    }
+  });
+
+  test('a tear the server has no ticket for is counted, not hidden', () async {
+    final c = FakeCloud()..strange = true, a = await keeper('Front'), s = sync(a, c);
+    await a.scan(code(1));
+    await s.run();
+    expect((s.state, s.unwanted, s.waiting), (CloudState.fine, 1, 0));
+  });
+
+  test('removing from the server reads the answer', () async {
+    final c = FakeCloud();
+    await removeNight(c, 'never was there');
+    c.no = 'sign_in';
+    await expectLater(removeNight(c, 'x'), throwsA(isA<CloudSaysNo>()));
   });
 
   test('half a setting stops the app instead of showing invented guests', () {

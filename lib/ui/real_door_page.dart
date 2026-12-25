@@ -30,6 +30,24 @@ class _RealDoorPageState extends State<RealDoorPage> {
     super.dispose();
   }
 
+  /// Without the box every other door is alone, and that is easily done by a hand that only wanted to go back.
+  Future<void> _leave() async {
+    final desk = widget.door.desk, others = desk is KeeperDesk ? desk.doors.length - 1 : 0;
+    if (others > 0) {
+      final sure = await ask(
+        context,
+        'Close the box?',
+        others == 1
+            ? 'Another door asks this phone about every ticket. It is alone until you open this evening again.'
+            : '$others other doors ask this phone about every ticket. Each is alone until you open this evening again.',
+        yes: 'Close it',
+        no: 'Stay open',
+      );
+      if (!sure) return;
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: Paints.ground,
@@ -39,7 +57,8 @@ class _RealDoorPageState extends State<RealDoorPage> {
         child: DoorPhone(
           desk: widget.door.desk,
           server: widget.door.server,
-          onLeave: () => Navigator.of(context).pop(),
+          onLeave: _leave,
+          onBack: _leave,
           window: (_, onRead) => CameraWindow(onRead: onRead),
           doors: (_) => _Doors(widget.door),
         ),
@@ -100,13 +119,16 @@ class _DoorsState extends State<_Doors> {
           if (kIsWeb)
             Text('Phones join each other in the Android app. A browser can’t be called by a phone.', style: words)
           else if (!_keeper) ...[
-            Text(
-              widget.door.desk.standing == Standing.joined
-                  ? 'Every ticket is asked at the phone that keeps the box.'
-                  : 'The phone that keeps the box does not answer. When it is back, this door joins it by itself. '
-                        'If it is in another network now, read its code again.',
-              style: words,
-            ),
+            Text(switch (widget.door.desk) {
+              DoorDesk(refused: Refused.full) =>
+                'Eight doors is the most, and the box has eight. When one has left, read the code again.',
+              DoorDesk(refused: Refused.otherNight) =>
+                'The box phone has another evening open. When this one is open there again, read its code again.',
+              Desk(standing: Standing.joined) => 'Every ticket is asked at the phone that keeps the box.',
+              _ =>
+                'The phone that keeps the box does not answer. When it is back, this door joins it by itself. '
+                    'If it is in another network now, read its code again.',
+            }, style: words),
             const SizedBox(height: 20),
             CardButton(
               'Read the code again',

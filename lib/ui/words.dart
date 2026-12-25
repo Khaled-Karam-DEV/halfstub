@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
+
 import '../domain/box.dart';
 import '../domain/night.dart';
 import 'ticket_card.dart';
@@ -19,7 +21,7 @@ String clock(DateTime t) {
 }
 
 String doorName(String door) => door.toLowerCase().endsWith('door') ? door : '$door door';
-String nightLine(Night n) => '${n.venue}, ${day(n.startsAt)}, ${clock(n.startsAt)}';
+String nightLine(Poster n) => '${n.venue}, ${day(n.startsAt)}, ${clock(n.startsAt)}';
 String many(int n, String one, [String? more]) => '$n ${n == 1 ? one : more ?? '${one}s'}';
 
 /// Room for the eye, in fours: K7QM 2X
@@ -30,7 +32,7 @@ Print printOf(Night night, Ticket ticket, {required String word, required String
   return Print(
     word: word,
     title: night.title,
-    when: nightLine(night),
+    when: nightLine(night.poster),
     guest: ticket.guest,
     note: note,
     seat: ticket.seat,
@@ -58,13 +60,20 @@ Print printOf(Night night, Ticket ticket, {required String word, required String
     print: printOf(night, ticket, word: 'USED', note: '${doorName(first.door)}, ${clock(first.at)}', stub: first.door),
     state: CardState.torn,
   ),
-  NotTonight(:final ticket, night: final other) => (
-    print: printOf(
-      other,
-      ticket,
+  // Only the outside of that evening is known here. The name on the ticket belongs to its own door.
+  NotTonight(:final code, night: final other) => (
+    print: Print(
       word: weekday(other.startsAt).toUpperCase(),
+      title: other.title,
+      when: nightLine(other),
+      guest: spaced(shown(code)),
       note: 'Not for tonight',
-      stub: 'Not tonight', //
+      seat: '',
+      stub: 'Not tonight',
+      stubNote: 'The door keeps this half',
+      number: '',
+      roll: other.roll,
+      seed: code.hashCode % 997,
     ),
     state: CardState.whole,
   ),
@@ -77,10 +86,10 @@ String spoken(Answer a) => switch (a) {
     'In. ${ticket.guest}, seat ${ticket.seat}${tear.alone ? '. This door is alone' : ''}',
   AlreadyIn(:final ticket, :final first) =>
     'Used. ${ticket.guest} went in at ${clock(first.at)}, ${doorName(first.door)}',
-  NotTonight(:final ticket, :final night) => 'Not tonight. ${ticket.guest} has a ticket for ${day(night.startsAt)}',
+  NotTonight(:final night) => 'Not tonight. This ticket is for ${night.title}, ${day(night.startsAt)}',
   NoSuchTicket(:final code) => 'No ticket has the code ${shown(code)}',
   CouldNotSave() => 'This phone can not save. Nobody was let in',
 };
 
 /// A code from a stranger's sticker can be a whole web address.
-String shown(String code) => code.length > 24 ? '${code.substring(0, 24)}…' : code;
+String shown(String code) => code.characters.length > 24 ? '${code.characters.take(24)}…' : code;

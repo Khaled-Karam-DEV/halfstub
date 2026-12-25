@@ -136,6 +136,7 @@ class KeeperDesk extends Desk {
 
   @override
   Future<Answer> scan(String code) => _turn(() async {
+    if (_gone) return const CouldNotSave();
     final said = box.check(code);
     if (said != null) return said;
     final ticket = box.night.withCode(code)!, tear = _tear(ticket);
@@ -160,23 +161,27 @@ class KeeperDesk extends Desk {
   }
 
   /// Something above this box has spoken, such as the server where two boxes meet. Its word counts here too.
+  /// Saved in one go, because the next guest is waiting for the box.
   Future<void> learn(List<Tear> tears, List<Clash> clashes) => _turn(() async {
-    var news = false;
-    for (final t in tears) {
-      if (box.wouldPut(t) == Put.stranger || box.tearOf(t.ticket)?.id == t.id) continue;
-      await _shelf.write({'kept': t.toJson()});
-      box.accept(t);
-      news = true;
-      _tellAll({'kept': t.toJson()});
-    }
-    for (final c in clashes) {
-      if (box.wouldPut(c.extra) == Put.again && box.tearOf(c.kept.ticket)?.id == c.kept.id) continue;
-      await _shelf.write({'clash': c.toJson()});
-      box.acceptClash(c);
-      news = true;
-      _tellAll({'clash': c.toJson()});
-    }
-    if (news) _changed();
+    if (_gone) return;
+    final newTears = [
+      for (final t in tears)
+        if (box.wouldPut(t) != Put.stranger && box.tearOf(t.ticket)?.id != t.id) t,
+    ];
+    final newClashes = [
+      for (final c in clashes)
+        if (box.wouldPut(c.extra) != Put.again || box.tearOf(c.kept.ticket)?.id != c.kept.id) c,
+    ];
+    if (newTears.isEmpty && newClashes.isEmpty) return;
+    final news = <Message>[
+      for (final t in newTears) {'kept': t.toJson()},
+      for (final c in newClashes) {'clash': c.toJson()},
+    ];
+    await _shelf.writeAll(news);
+    newTears.forEach(box.accept);
+    newClashes.forEach(box.acceptClash);
+    news.forEach(_tellAll);
+    _changed();
   });
 
   void _tellAll(Message m) {
@@ -187,6 +192,9 @@ class KeeperDesk extends Desk {
 
   /// Another phone has called. It is over when [line] ends.
   void attach(Line line) {
+    // It was still shaking hands when this box was closed. Answered here, it would tear tickets in a box
+    // nobody looks at any more, while the same evening is open again beside it.
+    if (_gone) return unawaited(line.close());
     final g = _Guest(line);
     _guests.add(g);
     void heard() {
@@ -198,7 +206,10 @@ class KeeperDesk extends Desk {
     line.incoming.listen(
       (m) {
         heard();
-        unawaited(_turn(() => _hear(g, m)).catchError((Object _) => unawaited(line.close())));
+        final late = m['late'] is List<Object?>;
+        unawaited(
+          (late ? _hearLate(g, m) : _turn(() => _hear(g, m))).catchError((Object _) => unawaited(line.close())),
+        );
       },
       onDone: () {
         g.quiet?.cancel();
@@ -213,12 +224,29 @@ class KeeperDesk extends Desk {
     _changed();
   }
 
+  /// What a door tore while it was alone. Each tear takes its own turn, so that a guest at this door gets one between.
+  Future<void> _hearLate(_Guest g, Message m) async {
+    // After everything it said before, its name for one.
+    await _turn(() async {});
+    final clock = m['sent'] is String ? readTime(m['sent']! as String) : null, done = <String>[];
+    if (clock == null || g.door == null) return;
+    final off = _now().toUtc().difference(clock);
+    for (final j in m['late']! as List<Object?>) {
+      final t = Tear.read(j);
+      if (t == null) continue;
+      await _turn(() async => _gone ? throw const LineLost() : await _put(t.moved(off)));
+      done.add(t.id);
+    }
+    g.line.send({'settled': done});
+  }
+
   Future<void> _hear(_Guest g, Message m) async {
+    if (_gone) return;
     switch (m) {
       case {'ping': final int n}:
         g.line.send({'pong': n});
       case {'hello': final String name, 'phone': final String phone} when g.door == null:
-        if (name.trim().isEmpty || name.length > Limits.door) return g.line.close();
+        if (name.trim().isEmpty || sizeOf(name) > Limits.door) return g.line.close();
         // The same phone calls again before its old line was missed.
         for (final old in [..._guests]) {
           if (old != g && old.phone == phone) unawaited(old.line.close());
@@ -227,12 +255,21 @@ class KeeperDesk extends Desk {
           g.line.send({'no': 'full'});
           return;
         }
+        // Two doors called "Side" could not be told apart afterwards. A door that was here before keeps its name.
+        final taken = {
+          door,
+          for (final x in _guests)
+            if (x.phone != phone) ?x.door,
+        }.map((d) => d.toLowerCase());
+        if (m['has'] == null && taken.contains(name.trim().toLowerCase())) {
+          g.line.send({'no': 'name'});
+          return;
+        }
         g
           ..door = name.trim()
           ..phone = phone;
         g.line.send({
           'night': m['has'] == box.night.id ? box.night.id : box.night.toJson(),
-          'others': m['has'] == box.night.id ? <Object?>[] : [for (final n in box.others) n.toJson()],
           'tears': [for (final t in box.tears) t.toJson()],
           'clashes': [for (final c in box.clashes) c.toJson()],
         });
@@ -249,17 +286,10 @@ class KeeperDesk extends Desk {
         } on CantSave {
           g.line.send({'answer': t.id, 'full': true});
         }
-      case {'late': final List<Object?> list, 'sent': final String sent} when g.door != null:
-        final clock = readTime(sent), done = <String>[];
-        if (clock == null) return;
-        final off = _now().toUtc().difference(clock);
-        for (final j in list) {
-          final t = Tear.read(j);
-          if (t == null) continue;
-          await _put(t.moved(off));
-          done.add(t.id);
-        }
-        g.line.send({'settled': done});
+      case {'what': final String code} when g.door != null:
+        // Only the outside of the other evening, and only for somebody who holds a ticket for it.
+        final said = box.check(code);
+        g.line.send({'is': code, if (said is NotTonight) 'poster': said.night.toJson()});
     }
   }
 
@@ -297,12 +327,16 @@ class DoorDesk extends Desk {
   List<String> _doors = const [];
   Refused? refused;
 
+  /// What the box has and this phone could not write down yet.
+  final _owed = <Message>[];
+  bool _writing = false;
+
   /// Calls the box for the first time and gets the night from it. Nothing is known before that.
   static Future<DoorDesk> join({
     required Dial dial,
     required String door,
     required String phone,
-    required Future<Shelf> Function(Night night, List<Night> others) shelf,
+    required Future<Shelf> Function(Night night) shelf,
     DeskTimes times = const DeskTimes(),
     DateTime Function() now = DateTime.now,
   }) async {
@@ -324,12 +358,11 @@ class DoorDesk extends Desk {
     );
     try {
       final m = await first.future.timeout(times.silence);
-      if (m['no'] != null) throw const BoxFull();
+      if (m['no'] != null) throw m['no'] == 'name' ? const NameTaken() : const BoxFull();
       final night = Night.read(m['night']);
       if (night == null) throw const LineLost();
-      final others = [for (final n in (m['others'] as List<Object?>? ?? const [])) ?Night.read(n)];
-      final box = StubBox(night, others: others);
-      final keep = await shelf(night, others);
+      final box = StubBox(night);
+      final keep = await shelf(night);
       final mine = Desk.restore(box, await keep.read());
       desk = DoorDesk._(box, door, keep, times, now, phone, dial)
         .._unshared.addAll(mine)
@@ -350,7 +383,6 @@ class DoorDesk extends Desk {
   /// After the app was closed: the night is on the shelf, and the box is called in the background.
   static Future<DoorDesk> reopen({
     required Night night,
-    List<Night> others = const [],
     required Dial dial,
     required String door,
     required String phone,
@@ -358,7 +390,7 @@ class DoorDesk extends Desk {
     DeskTimes times = const DeskTimes(),
     DateTime Function() now = DateTime.now,
   }) async {
-    final box = StubBox(night, others: others), mine = Desk.restore(box, await shelf.read());
+    final box = StubBox(night), mine = Desk.restore(box, await shelf.read());
     final desk = DoorDesk._(box, door, shelf, times, now, phone, dial).._unshared.addAll(mine);
     unawaited(desk._call());
     return desk;
@@ -445,6 +477,7 @@ class DoorDesk extends Desk {
   void _hear(Line line, Message m) {
     if (_line != line || _gone) return;
     _heard = DateTime.now();
+    if (_owed.isNotEmpty) unawaited(_payUp());
     switch (m) {
       case {'no': _}:
         refused = Refused.full;
@@ -471,7 +504,7 @@ class DoorDesk extends Desk {
             if (n is String) n,
         ];
         _changed();
-      case {'answer': final String id}:
+      case {'answer': final String id} || {'is': final String id}:
         _asked.remove(id)?.complete(m);
       case {'kept': final Object j}:
         if (Tear.read(j) case final Tear t) _learn(t);
@@ -498,8 +531,28 @@ class DoorDesk extends Desk {
     _note({'clash': c.toJson()});
   }
 
-  /// The box has these already. If this phone can't write them down, it will hear them again.
-  void _note(Message m) => unawaited(_shelf.write(m).catchError((Object _) {}));
+  /// The box has these already, so no guest waits for this. But without them this phone would let the same
+  /// ticket in again after a restart, if it is alone then. So it goes on trying, each time the box says something.
+  void _note(Message m) {
+    _owed.add(m);
+    unawaited(_payUp());
+  }
+
+  Future<void> _payUp() async {
+    if (_writing) return;
+    _writing = true;
+    try {
+      while (_owed.isNotEmpty) {
+        final n = _owed.length;
+        await _shelf.writeAll(_owed.sublist(0, n));
+        _owed.removeRange(0, n);
+      }
+    } on CantSave {
+      // Later.
+    } finally {
+      _writing = false;
+    }
+  }
 
   void _sendLate() {
     if (_unshared.isEmpty) return;
@@ -519,8 +572,22 @@ class DoorDesk extends Desk {
     return done;
   }
 
+  /// This phone has only the tickets of tonight. The box may know which evening another one is for.
+  Future<Answer> _about(NoSuchTicket said) async {
+    final line = _line;
+    if (!_welcome || line == null || said.code.isEmpty || _asked.containsKey(said.code)) return said;
+    final asked = _asked[said.code] = Completer<Message>();
+    line.send({'what': said.code});
+    final m = await asked.future.timeout(_times.answer, onTimeout: () => const {});
+    _asked.remove(said.code);
+    final other = Poster.read(m['poster']);
+    return other == null ? said : NotTonight(said.code, other);
+  }
+
   Future<Answer> _scan(String code) async {
+    if (_gone) return const CouldNotSave();
     final said = box.check(code);
+    if (said is NoSuchTicket) return _about(said);
     if (said != null) return said;
     final ticket = box.night.withCode(code)!, tear = _tear(ticket), line = _line;
     if (_welcome && line != null) {
@@ -539,6 +606,7 @@ class DoorDesk extends Desk {
       final heard = box.tearOf(ticket.id);
       if (heard != null) return _answer(ticket, tear.id);
     }
+    if (_gone) return const CouldNotSave();
     final alone = _tear(ticket, alone: true, id: tear.id);
     try {
       await _shelf.write({'tear': alone.toJson(), 'shared': false});
@@ -566,6 +634,11 @@ class DoorDesk extends Desk {
 
 class LineLost implements Exception {
   const LineLost();
+}
+
+/// Another door has this name already.
+class NameTaken implements Exception {
+  const NameTaken();
 }
 
 class BoxFull implements Exception {

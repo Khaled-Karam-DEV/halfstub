@@ -75,6 +75,10 @@ class TonightView extends StatelessWidget {
           const SizedBox(height: 12),
           Text(_onServer(server), style: words(600)),
         ],
+        if ((server?.unwanted ?? 0) > 0) ...[
+          const SizedBox(height: 12),
+          Text('${many(server!.unwanted, 'torn ticket')} could not be put on the server.', style: words(600)),
+        ],
         if (box.night.skipped > 0) ...[
           const SizedBox(height: 12),
           Text(
@@ -98,8 +102,12 @@ class TonightView extends StatelessWidget {
   }
 }
 
+/// Two things look the same from here: another code, and no evening any more.
+const doorClosed = 'The door code was changed or the evening was removed. Ask for the new code.';
+
 String _onServer(CloudSync s) => switch (s.state) {
-  CloudState.closed => 'This evening was closed on the server. This phone goes on without it.',
+  CloudState.closed => '$doorClosed This phone goes on without the server.',
+  CloudState.refused => 'The server does not take this evening. This phone goes on without it.',
   CloudState.away when s.waiting > 0 =>
     'No internet. ${many(s.waiting, 'ticket')} will go to the server when it is back.',
   CloudState.away => 'No internet. The door does not need it.',

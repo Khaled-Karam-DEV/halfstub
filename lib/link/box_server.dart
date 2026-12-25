@@ -15,10 +15,11 @@ class BoxServer {
   final ServerSocket _socket;
   final Uint8List key;
   final void Function(Line line) _onLine;
-  int _knocking = 0;
+  final _knocking = <Socket>[];
+  bool _closed = false;
 
-  /// Strangers who say nothing must not use up the phone.
-  static const _patienceFor = 16;
+  /// Strangers who say nothing must not use up the phone, and one of them must not keep the others out.
+  static const _patienceFor = 32, _fromOne = 8;
 
   /// Takes [port] when it is free, so that doors find this phone again after a restart.
   static Future<BoxServer> open({
@@ -40,18 +41,31 @@ class BoxServer {
   int get port => _socket.port;
 
   Future<void> _knock(Socket s) async {
-    if (_knocking >= _patienceFor) return s.destroy();
-    _knocking++;
+    final from = s.remoteAddress;
+    if (_closed ||
+        _knocking.length >= _patienceFor ||
+        _knocking.where((k) => k.remoteAddress == from).length >= _fromOne) {
+      return s.destroy();
+    }
+    _knocking.add(s);
     try {
-      _onLine(await SecretLine.open(s, key, host: true));
+      final line = await SecretLine.open(s, key, host: true);
+      _closed ? await line.close() : _onLine(line);
     } on Object {
       // A stranger, or another version. SecretLine has hung up already.
     } finally {
-      _knocking--;
+      _knocking.remove(s);
     }
   }
 
-  Future<void> close() async => _socket.close();
+  /// Also hangs up on whoever is still shaking hands: nobody is here to talk to them.
+  Future<void> close() async {
+    _closed = true;
+    for (final s in [..._knocking]) {
+      s.destroy();
+    }
+    await _socket.close();
+  }
 }
 
 /// Where this phone can be reached on its own network. Empty without Wi-Fi or a hotspot.

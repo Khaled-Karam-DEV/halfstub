@@ -3,15 +3,25 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:halfstub/data/cloud.dart';
 import 'package:halfstub/data/cupboard.dart';
 import 'package:halfstub/data/demo_night.dart';
 import 'package:halfstub/data/desk.dart';
+import 'package:halfstub/data/open_door.dart';
 import 'package:halfstub/data/shelf.dart';
+import 'package:halfstub/domain/night.dart';
+import 'package:halfstub/link/invite.dart';
+import 'package:halfstub/link/line.dart';
+import 'package:halfstub/link/secret_line.dart';
 import 'package:halfstub/main.dart';
 import 'package:halfstub/ui/camera_window.dart';
 import 'package:halfstub/ui/door_phone.dart';
 import 'package:halfstub/ui/join_page.dart';
+import 'package:halfstub/ui/new_evening_page.dart';
+import 'package:halfstub/ui/real_door_page.dart';
+import 'package:halfstub/ui/tickets_page.dart';
 
+import '../data/cloud_test.dart' show FakeCloud;
 import 'kit.dart';
 
 Future<void> settle(WidgetTester t, [int ms = 600]) async {
@@ -25,10 +35,10 @@ class SlowShelf extends MemoryShelf {
   Completer<void> gate = Completer();
   int asked = 0;
   @override
-  Future<void> write(Map<String, Object?> line) async {
+  Future<void> writeAll(List<Map<String, Object?>> lines) async {
     asked++;
     await gate.future;
-    return super.write(line);
+    return super.writeAll(lines);
   }
 }
 
@@ -124,6 +134,177 @@ void main() {
     await t.pump(const Duration(milliseconds: 100));
     expect(slow.asked, 2, reason: 'the next guest does not have to wait for the ticket to fall');
     await settle(t, 5000);
+  });
+
+  testWidgets('two tickets in the picture at once: both guests get in, and neither is "used"', (t) async {
+    final desk = await KeeperDesk.open(night: demoNight, door: 'Front', shelf: MemoryShelf());
+    late ValueChanged<String> read;
+    await show(
+      t,
+      MaterialApp(
+        home: DoorPhone(
+          desk: desk,
+          doors: (_) => const SizedBox(),
+          window: (_, r) {
+            read = r;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    for (var i = 0; i < 12; i++) {
+      read(demoNight.tickets[3 + i % 2].code);
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.bySemanticsLabel(RegExp('^Used')), findsNothing, reason: 'frame $i');
+    }
+    expect(desk.box.count, 2);
+    await settle(t, 5000);
+  });
+
+  testWidgets('a far door says when it is alone, why, and what to do', (t) async {
+    final desk = await KeeperDesk.open(night: demoNight, door: 'Back', shelf: MemoryShelf()), cloud = FakeCloud();
+    cloud.night = demoNight;
+    final sync = CloudSync(desk, cloud, maker: false, every: const Duration(hours: 1));
+    addTearDown(sync.dispose);
+    await show(
+      t,
+      MaterialApp(
+        home: DoorPhone(desk: desk, server: sync, doors: (_) => const SizedBox(), window: (_, _) => const SizedBox()),
+      ),
+    );
+    Future<void> round() async {
+      unawaited(sync.run());
+      await settle(t, 200);
+    }
+
+    await round();
+    expect(find.textContaining('alone'), findsNothing);
+    cloud.broken = true;
+    await round();
+    expect(find.textContaining('No internet, so this door is alone'), findsOneWidget);
+    await shot(t, 'far-alone');
+    await t.enterText(find.byType(TextField), demoNight.tickets[1].code);
+    await t.tap(find.text('Check'));
+    await settle(t);
+    expect(find.text('Every door knows it'), findsNothing);
+    expect(find.textContaining('Only this phone knows it yet'), findsOneWidget);
+    cloud.broken = false;
+    await round();
+    expect(find.text('Every door knows it'), findsOneWidget);
+    await settle(t, 5000);
+    cloud.no = 'not_yours';
+    await round();
+    expect(find.textContaining('Ask for the new code'), findsOneWidget);
+    await shot(t, 'far-closed');
+  });
+
+  testWidgets('a code typed while the box is asked stays in the field', (t) async {
+    final slow = SlowShelf(), desk = await KeeperDesk.open(night: demoNight, door: 'Front', shelf: slow);
+    await show(
+      t,
+      MaterialApp(
+        home: DoorPhone(desk: desk, doors: (_) => const SizedBox(), window: (_, _) => const SizedBox()),
+      ),
+    );
+    await t.enterText(find.byType(TextField), demoNight.tickets[1].code);
+    await t.tap(find.text('Check'));
+    await t.pump();
+    await t.enterText(find.byType(TextField), 'NEXT12');
+    await t.tap(find.text('Check'));
+    await t.pump();
+    expect(find.text('NEXT12'), findsOneWidget);
+    slow.gate.complete();
+    await settle(t, 5000);
+    expect(slow.asked, 1);
+    expect(find.text('NEXT12'), findsOneWidget);
+  });
+
+  testWidgets('going back does not throw away a list, or close a box that others need', (t) async {
+    final c = MemoryCupboard();
+    await show(t, Halfstub(cupboard: c));
+    await settle(t);
+    await t.tap(find.text('New evening'));
+    await settle(t);
+    await t.enterText(find.byType(TextField, skipOffstage: false).at(2), 'Noor Haddad');
+    await t.pump();
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.text('Leave without tickets?'), findsOneWidget);
+    await shot(t, 'leave-list');
+    await t.tap(find.text('Go on'));
+    await settle(t);
+    expect(find.text('Noor Haddad', skipOffstage: false), findsOneWidget);
+    await t.tap(find.byTooltip('Back'));
+    await settle(t);
+    await t.tap(find.text('Leave'));
+    await settle(t);
+    expect(find.text('Join as another door'), findsOneWidget);
+
+    await c.put(newKept(demoNight, 'Front'));
+    final door = await OpenDoor.open((await c.all()).single, c, link: false);
+    final (a, b) = MemoryLine.pair(delay: Duration.zero);
+    final heard = b.incoming.listen((_) {});
+    (door.desk as KeeperDesk).attach(a);
+    b.send({'hello': 'Side', 'phone': 'p'});
+    unawaited(
+      t.state<NavigatorState>(find.byType(Navigator)).push(MaterialPageRoute(builder: (_) => RealDoorPage(door: door))),
+    );
+    await settle(t);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.text('Close the box?'), findsOneWidget);
+    await shot(t, 'close-box');
+    await t.tap(find.text('Stay open'));
+    await settle(t);
+    expect(find.byType(RealDoorPage), findsOneWidget);
+    await b.close();
+    await settle(t);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.byType(RealDoorPage), findsNothing, reason: 'nobody needs it');
+    unawaited(heard.cancel());
+  });
+
+  testWidgets('removing says what would be lost, and a refusal removes nothing', (t) async {
+    final c = MemoryCupboard(), cloud = FakeCloud()..no = 'sign_in';
+    final invite = Invite(addresses: ['10.0.0.1'], port: 5000, key: randomBytes(32));
+    final side = Kept(night: demoNight, door: 'Side', invite: invite);
+    await c.put(side);
+    final tear = Tear(id: 'x', ticket: demoNight.tickets.first.id, door: 'Side', at: DateTime.utc(2027), alone: true);
+    await c.shelf(demoNight.id).write({'tear': tear.toJson(), 'shared': false});
+    await show(
+      t,
+      MaterialApp(
+        home: TicketsPage(kept: side, cupboard: c, cloud: cloud),
+      ),
+    );
+    await t.tap(find.text('Remove'));
+    await settle(t);
+    expect(find.textContaining('1 ticket torn here is not shared'), findsOneWidget);
+    await shot(t, 'remove-alone');
+    await t.tap(find.text('Keep it'));
+    await settle(t);
+
+    final own = newKept(demoNight, 'Front');
+    await c.put(own);
+    await t.pumpWidget(
+      MaterialApp(
+        home: TicketsPage(key: UniqueKey(), kept: own, cupboard: c, cloud: cloud),
+      ),
+    );
+    await t.tap(find.text('Remove'));
+    await settle(t);
+    await t.tap(find.text('Remove').last);
+    await settle(t);
+    expect(find.textContaining('did not accept'), findsOneWidget);
+    expect(await c.all(), hasLength(1));
+  });
+
+  testWidgets('a pasted title is cut where the database would cut it, never inside a letter', (t) async {
+    await show(t, MaterialApp(home: NewEveningPage(cupboard: MemoryCupboard())));
+    await t.enterText(find.byType(TextField, skipOffstage: false).at(0), '${'a' * 59}\u{1F469}\u{200D}\u{1F680}');
+    await t.pump();
+    expect(find.text('a' * 59), findsOneWidget);
   });
 
   testWidgets('joining says what went wrong', (t) async {
