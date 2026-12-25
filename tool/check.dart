@@ -100,7 +100,7 @@ Future<int> browser() async {
 
 /// All migrations from zero on an empty Postgres, then the rules against it.
 Future<int> database() async {
-  const name = 'halfstub_check_db', port = '55436';
+  const name = 'halfstub_check_db', port = '55455';
   Future<ProcessResult> docker(List<String> args) => Process.run('docker', args);
   await docker(['rm', '-f', name]);
   final up = await docker(
