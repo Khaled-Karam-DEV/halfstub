@@ -8,10 +8,15 @@ abstract final class Limits {
 /// Letters that can't be mistaken for each other when somebody reads them aloud.
 const codeLetters = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 
-/// A time with its zone, and a day that exists. Dart alone would turn 2027-13-45 into some day in 2028.
+final _time = RegExp(r'^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(\.\d{1,9})?(Z|[+-]\d\d(:?\d\d)?)$');
+
+/// A moment that exists, with its zone, as UTC. Dart alone would turn 2027-13-45 into some day in 2028.
 DateTime? readTime(String s) {
-  final t = DateTime.tryParse(s);
-  return t != null && t.isUtc && t.toIso8601String().startsWith(s.split('.').first.replaceAll('Z', '')) ? t : null;
+  final m = _time.firstMatch(s);
+  if (m == null) return null;
+  final n = [for (var i = 1; i <= 6; i++) int.parse(m[i]!)], t = DateTime.utc(n[0], n[1], n[2], n[3], n[4], n[5]);
+  final exists = t.month == n[1] && t.day == n[2] && t.hour == n[3] && t.minute == n[4] && t.second == n[5];
+  return exists ? DateTime.tryParse(s)?.toUtc() : null;
 }
 
 /// What a scanner or a person gives us, as it is printed: no spaces or dashes, capitals.
@@ -76,6 +81,7 @@ class Night {
     'startsAt': startsAt.toUtc().toIso8601String(),
     'roll': roll,
     'tickets': [for (final t in tickets) t.toJson()],
+    'skipped': skipped,
   };
 
   /// Null when it is not a night at all. A ticket that can't be read is left out, not the whole night.
@@ -102,7 +108,7 @@ class Night {
         startsAt: start,
         roll: roll,
         tickets: tickets,
-        skipped: list.length - tickets.length,
+        skipped: list.length - tickets.length + (j['skipped'] is int ? j['skipped']! as int : 0),
       );
     }
     return null;

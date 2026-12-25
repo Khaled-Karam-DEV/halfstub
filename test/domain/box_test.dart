@@ -132,6 +132,28 @@ void main() {
     expect(Night.read(j([], at: '2027-01-16T19:30:00Z')), isNotNull);
   });
 
+  test('times as phones, Postgres and people write them', () {
+    final want = DateTime.utc(2027, 1, 16, 19, 30);
+    for (final ok in [
+      '2027-01-16T19:30:00Z', '2027-01-16T19:30:00.000Z', '2027-01-16T19:30:00+00:00', '2027-01-16 19:30:00+00',
+      '2027-01-16T21:30:00+02:00', '2027-01-16T14:00:00-0530', '2027-01-16T19:30:00.000000+00:00', //
+    ]) {
+      expect(readTime(ok), want, reason: ok);
+      expect(readTime(ok)!.isUtc, isTrue);
+    }
+    for (final bad in [
+      '', 'soon', '2027-01-16', '2027-01-16T19:30:00', '2027-02-30T19:30:00Z', '2027-01-16T24:01:00Z',
+      '2027-01-16T19:60:00Z', 'infinity', '2027-01-16T19:30:00Z ', //
+    ]) {
+      expect(readTime(bad), isNull, reason: bad);
+    }
+  });
+
+  test('how many tickets were left out is not forgotten', () {
+    final j = night('x', [ticket('1'), ticket('1')]).toJson();
+    expect(Night.read(Night.read(j)!.toJson())!.skipped, 1);
+  });
+
   test('our own tear, confirmed, is no clash', () {
     box.put(tear('mine', 't1', alone: true));
     box.accept(tear('mine', 't1', alone: true));
