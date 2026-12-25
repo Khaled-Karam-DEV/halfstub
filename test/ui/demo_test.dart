@@ -118,7 +118,20 @@ void main() {
     await settle(t, 100);
     await t.tap(find.text('Scan').hitTestable());
     await settle(t);
+    await shot(t, 'friday-alone');
+    expect(find.textContaining('this door is alone and can’t ask'), findsOneWidget);
+    await t.tap(find.text('Next guest').hitTestable());
+    await settle(t, 100);
+    await t.tap(find.text('Doors').hitTestable());
+    await settle(t, 200);
+    await t.tap(find.text('Join the line').hitTestable());
+    await settle(t);
+    await t.tap(find.text('Door').hitTestable());
+    await settle(t, 100);
+    await t.tap(find.text('Scan').hitTestable());
+    await settle(t);
     await shot(t, 'friday');
+    expect(find.bySemanticsLabel(RegExp('^Not tonight. This ticket is for Salt and Rope')), findsOneWidget);
     await leave(t);
   });
 }
