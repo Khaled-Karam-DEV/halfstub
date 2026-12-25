@@ -1,0 +1,141 @@
+/// One evening at one venue, and the tickets for it.
+library;
+
+abstract final class Limits {
+  static const tickets = 2000, name = 80, seat = 12, title = 60, venue = 60, door = 20, doors = 8;
+}
+
+/// Letters that can't be mistaken for each other when somebody reads them aloud.
+const codeLetters = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/// What a scanner or a person gives us, as it is printed: no spaces or dashes, capitals.
+String tidyCode(String raw) => raw.trim().toUpperCase().replaceAll(RegExp(r'[\s\-]'), '');
+
+class Ticket {
+  const Ticket({required this.id, required this.code, required this.guest, required this.seat});
+  final String id, code, guest, seat;
+
+  Map<String, Object?> toJson() => {'id': id, 'code': code, 'guest': guest, 'seat': seat};
+
+  static Ticket? read(Object? j) => switch (j) {
+    {'id': final String id, 'code': final String code, 'guest': final String guest, 'seat': final String seat}
+        when id.isNotEmpty && code.isNotEmpty && guest.length <= Limits.name && seat.length <= Limits.seat =>
+      Ticket(id: id, code: code, guest: guest, seat: seat),
+    _ => null,
+  };
+}
+
+class Night {
+  Night({
+    required this.id,
+    required this.title,
+    required this.venue,
+    required this.startsAt,
+    required this.roll,
+    required List<Ticket> tickets,
+  }) : tickets = List.unmodifiable(tickets) {
+    for (final t in this.tickets) {
+      _byCode[t.code] = t;
+      _byId[t.id] = t;
+    }
+  }
+
+  final String id, title, venue;
+  final DateTime startsAt;
+
+  /// The colour of tonight's roll, by name. The look knows the paint.
+  final String roll;
+  final List<Ticket> tickets;
+  final _byCode = <String, Ticket>{}, _byId = <String, Ticket>{};
+
+  Ticket? withCode(String raw) => _byCode[tidyCode(raw)];
+  Ticket? withId(String id) => _byId[id];
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'venue': venue,
+    'startsAt': startsAt.toUtc().toIso8601String(),
+    'roll': roll,
+    'tickets': [for (final t in tickets) t.toJson()],
+  };
+
+  /// Null when it is not a night at all. A ticket that can't be read is left out, not the whole night.
+  static Night? read(Object? j) {
+    if (j case {
+      'id': final String id,
+      'title': final String title,
+      'venue': final String venue,
+      'startsAt': final String at,
+      'roll': final String roll,
+      'tickets': final List<Object?> list,
+    } when id.isNotEmpty && list.length <= Limits.tickets) {
+      final start = DateTime.tryParse(at);
+      if (start == null) return null;
+      return Night(
+        id: id,
+        title: title,
+        venue: venue,
+        startsAt: start,
+        roll: roll,
+        tickets: [for (final t in list) ?Ticket.read(t)],
+      );
+    }
+    return null;
+  }
+}
+
+/// A ticket torn at a door. It never changes, and nothing puts it back.
+class Tear {
+  const Tear({required this.id, required this.ticket, required this.door, required this.at, this.alone = false});
+
+  /// Made by the door that tore it, so the same tear sent twice is still one tear.
+  final String id;
+  final String ticket, door;
+  final DateTime at;
+
+  /// The door could not ask the box when it let this guest in.
+  final bool alone;
+
+  Tear moved(Duration by) => Tear(id: id, ticket: ticket, door: door, at: at.add(by), alone: alone);
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'ticket': ticket,
+    'door': door,
+    'at': at.toUtc().toIso8601String(),
+    'alone': alone,
+  };
+
+  static Tear? read(Object? j) {
+    if (j case {
+      'id': final String id,
+      'ticket': final String ticket,
+      'door': final String door,
+      'at': final String at,
+      'alone': final bool alone,
+    } when id.isNotEmpty && ticket.isNotEmpty && door.length <= Limits.door) {
+      final when = DateTime.tryParse(at);
+      return when == null ? null : Tear(id: id, ticket: ticket, door: door, at: when, alone: alone);
+    }
+    return null;
+  }
+}
+
+/// Two doors let the same ticket in while they could not reach each other.
+class Clash {
+  const Clash({required this.kept, required this.extra});
+
+  /// The tear that reached the box first, and the one that came after it.
+  final Tear kept, extra;
+
+  Map<String, Object?> toJson() => {'kept': kept.toJson(), 'extra': extra.toJson()};
+
+  static Clash? read(Object? j) {
+    if (j case {'kept': final Object kept, 'extra': final Object extra}) {
+      final k = Tear.read(kept), e = Tear.read(extra);
+      if (k != null && e != null && k.ticket == e.ticket && k.id != e.id) return Clash(kept: k, extra: e);
+    }
+    return null;
+  }
+}
