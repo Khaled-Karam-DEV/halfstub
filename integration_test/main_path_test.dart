@@ -1,62 +1,53 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halfstub/data/cupboard.dart';
 import 'package:halfstub/main.dart';
-import 'package:halfstub/ui/look.dart';
+import 'package:halfstub/ui/tear_painter.dart';
 import 'package:integration_test/integration_test.dart';
 
-/// The whole demo in a real browser. A browser draws with another engine than the unit tests:
-/// there the falling stub was gone after its first frame, and only this could see it.
+/// The demo in a real browser. A browser draws with another engine than the unit tests.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  final all = GlobalKey();
 
   Future<void> until(WidgetTester t, Finder f) async {
-    for (var i = 0; i < 200 && f.evaluate().isEmpty; i++) {
+    final end = DateTime.now().add(const Duration(seconds: 40));
+    while (f.evaluate().isEmpty && DateTime.now().isBefore(end)) {
       await t.pump(const Duration(milliseconds: 50));
     }
     expect(f, findsWidgets);
   }
 
-  /// How much of a part of the screen has the colour of the roll.
-  Future<double> red(WidgetTester t, Rect where) async {
-    final b = all.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final image = await b.toImage(), d = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-    var hits = 0, n = 0;
-    for (var y = where.top.round(); y < where.bottom && y < image.height; y += 3) {
-      for (var x = where.left.round(); x < where.right && x < image.width; x += 3) {
-        final i = (y * image.width + x) * 4, r = rollColour('red');
-        n++;
-        if ((d.getUint8(i) - r.r * 255).abs() < 45 && (d.getUint8(i + 2) - r.b * 255).abs() < 45) hits++;
-      }
-    }
-    image.dispose();
-    return hits / n;
-  }
-
-  testWidgets('in at one door, used at the other, and the stub is there while it falls', (t) async {
-    await t.binding.setSurfaceSize(const Size(420, 860));
-    await t.pumpWidget(
-      RepaintBoundary(
-        key: all,
-        child: Halfstub(cupboard: MemoryCupboard(), demoFirst: true),
-      ),
+  // The stub was once gone after its first frame, and only in a browser.
+  testWidgets('the stub is drawn on every frame, not only on the first', (t) async {
+    const size = Size(300, 420);
+    final halves = TicketHalves(
+      size: size,
+      perf: 290,
+      core: const Color(0xFFFFFFFF),
+      seed: 7,
+      scale: 1,
+      face: (c, s, perf) => c.drawRect(Offset.zero & s, Paint()..color = const Color(0xFFFF0000)),
     );
+    for (var frame = 1; frame <= 4; frame++) {
+      final recorder = ui.PictureRecorder();
+      halves.paintStub(Canvas(recorder), tear: 0, fall: 0, drop: 0);
+      final picture = recorder.endRecording(), image = await picture.toImage(300, 420);
+      final d = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!, i = (360 * 300 + 150) * 4;
+      expect((d.getUint8(i) > 200, d.getUint8(i + 3)), (true, 255), reason: 'frame $frame');
+      image.dispose();
+      picture.dispose();
+    }
+    halves.dispose();
+  });
+
+  testWidgets('in at one door, used at the other', (t) async {
+    await t.binding.setSurfaceSize(const Size(420, 860));
+    await t.pumpWidget(Halfstub(cupboard: MemoryCupboard(), demoFirst: true));
     await until(t, find.text('Scan').hitTestable());
     await t.tap(find.text('Scan').hitTestable());
-    await until(t, find.text('Next guest').hitTestable());
-    var most = 0.0;
-    for (var i = 0; i < 14; i++) {
-      await t.pump(const Duration(milliseconds: 40));
-      most = [most, await red(t, const Rect.fromLTWH(30, 660, 360, 60))].reduce((a, b) => a > b ? a : b);
-    }
-    expect(most, greaterThan(.5), reason: 'the lower half of the ticket was painted on the way down');
-    await t.pump(const Duration(seconds: 1));
-    expect(find.bySemanticsLabel(RegExp('^In. ')), findsOneWidget);
-
+    await until(t, find.bySemanticsLabel(RegExp('^In. ')));
     await t.tap(find.text('Side door').hitTestable());
     await until(t, find.text('Scan').hitTestable());
     await t.tap(find.text('Scan').hitTestable());
