@@ -56,23 +56,30 @@ Future<String?> newDoorCode(Cloud c, Night night, String door, {required Future<
 /// Takes the evening off the server. That it is not there, or was never put there, is also fine.
 /// Throws [NotTheMaker] when it is there, and the server no longer knows this phone as its maker.
 Future<void> removeNight(Cloud c, String night) async {
-  Future<void> remove() => _yes(c, 'remove_night', {'night_id': night});
   try {
-    return await remove();
+    await _yes(c, 'remove_night', {'night_id': night});
+    return;
   } on CloudSaysNo catch (e) {
     if (e.why != 'not_yours') rethrow;
   }
-  // "Not yours" is said in both cases. An empty evening with the same id tells them apart, and names nobody.
-  final empty = Night(
-    id: night,
-    title: '-',
-    venue: '-',
-    startsAt: DateTime.utc(2027),
-    roll: 'red',
-    tickets: [Ticket(id: newId(), code: 'AAAA', guest: '-', seat: '')],
-  );
-  if (await _make(c, empty, '-') == null) throw const NotTheMaker();
-  await remove();
+  // "Not yours" is said in both cases. An evening that can never be made tells them apart: its two tickets have one
+  // code. If the id is there the answer is "exists", else the evening is refused, and nothing is left behind.
+  Ticket twin() => Ticket(id: newId(), code: 'AAAA', guest: '-', seat: '');
+  final never = {
+    'id': night,
+    'title': '-',
+    'venue': '-',
+    'startsAt': '2027-01-01T00:00:00Z',
+    'roll': 'red',
+    'tickets': [twin().toJson(), twin().toJson()],
+  };
+  try {
+    await _yes(c, 'make_night', {'night': never, 'door_name': '-'});
+  } on CloudSaysNo catch (e) {
+    if (e.why == 'exists') throw const NotTheMaker();
+    if (e.why == 'double' || e.why == 'too_many') return;
+    rethrow;
+  }
 }
 
 /// How many entries of [box] the server does not have. Null when it does not say.

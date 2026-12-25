@@ -51,22 +51,24 @@ class DoorPhoneState extends State<DoorPhone> {
   int _tab = 0, _turn = 0;
   Answer? _answer;
   Ticket? _opened;
-  bool _asking = false, _slow = false;
-  Timer? _close;
+  bool _asking = false, _slow = false, _justIn = false;
+  Timer? _close, _look;
 
   Desk get _desk => widget.desk;
 
   @override
   void dispose() {
     _close?.cancel();
+    _look?.cancel();
     super.dispose();
   }
 
   /// From the camera: many times a second for one ticket.
   void read(String code) {
     final now = DateTime.now();
-    // A refusal stays until a person has seen it. A good ticket held beside it is read after "Next guest".
-    if (_asking || (_answer != null && _answer is! LetIn)) {
+    // A refusal stays until a person has seen it, and IN for a second. Otherwise the answer for one guest is
+    // gone when two tickets are held side by side. The other ticket has its turn right after.
+    if (_asking || _justIn || (_answer != null && _answer is! LetIn)) {
       _glance.still(code, now);
       return;
     }
@@ -91,6 +93,8 @@ class DoorPhoneState extends State<DoorPhone> {
     });
     unawaited(answer is LetIn ? HapticFeedback.lightImpact() : HapticFeedback.heavyImpact());
     unawaited(SemanticsService.sendAnnouncement(View.of(context), spoken(answer), TextDirection.ltr));
+    _look?.cancel();
+    if (_justIn = answer is LetIn) _look = Timer(const Duration(seconds: 1), () => _justIn = false);
     // Good news leaves by itself, so that the next guest can come. Everything else waits for a person.
     if (answer is LetIn && !MediaQuery.accessibleNavigationOf(context)) {
       _close = Timer(const Duration(seconds: 4), next);
@@ -99,6 +103,8 @@ class DoorPhoneState extends State<DoorPhone> {
 
   void next() {
     _close?.cancel();
+    _look?.cancel();
+    _justIn = false;
     if (!mounted) return;
     setState(() {
       _answer = null;

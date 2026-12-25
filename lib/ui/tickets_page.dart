@@ -112,15 +112,20 @@ class _TicketsPageState extends State<TicketsPage> {
     if (k.isKeeper && !k.visitor) return (count: 0, sure: true);
     final mine = Desk.restore(box, await widget.cupboard.shelf(k.night.id).read());
     if (!k.isKeeper) return (count: mine.length, sure: true);
-    final cloud = widget.cloud, n = cloud == null ? null : await unsent(cloud, box);
+    final cloud = widget.cloud,
+        n = cloud == null ? null : await unsent(cloud, box).timeout(const Duration(seconds: 3), onTimeout: () => null);
     return n == null ? (count: box.tears.where((t) => t.door == k.door).length, sure: false) : (count: n, sure: true);
   }
 
   Future<void> _remove() async {
     if (_busy) return;
-    _busy = true;
+    setState(() {
+      _busy = true;
+      if (widget.kept.visitor) _far = 'Asking the server what it has';
+    });
     final (:count, :sure) = await _onlyHere().whenComplete(() => _busy = false);
     if (!mounted) return;
+    if (widget.kept.visitor) setState(() => _far = null);
     final lost = switch ((count, sure)) {
       (0, _) => '',
       (_, true) =>

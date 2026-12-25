@@ -15,6 +15,8 @@ class FakeCloud implements Cloud {
   Night? night;
   bool broken = false, closed = false, nonsense = false;
 
+  bool tooMany = false;
+
   /// Keeps everybody waiting until it is switched off.
   bool silent = false;
 
@@ -35,6 +37,9 @@ class FakeCloud implements Cloud {
     if (no != null) return {'no': no};
     if (function == 'make_night') {
       if (night != null) return {'no': 'exists'};
+      final list = (args['night']! as Map)['tickets'] as List;
+      final twins = {for (final t in list) (t as Map)['code']}.length < list.length;
+      if (twins) return {'no': tooMany ? 'too_many' : 'double'};
       night = Night.read(args['night']);
       return {'code': 'ABCD23456789'};
     }
@@ -212,7 +217,10 @@ void main() {
   test('removing from the server reads the answer', () async {
     final c = FakeCloud();
     await removeNight(c, demoNight.id);
-    expect(c.night, isNull, reason: 'it was never there, and asking left nothing');
+    c.tooMany = true;
+    await removeNight(c, demoNight.id);
+    expect(c.night, isNull, reason: 'it was never there, and asking made nothing');
+    expect(c.asked, ['remove_night', 'make_night', 'remove_night', 'make_night']);
     c
       ..night = demoNight
       ..closed = true;

@@ -130,6 +130,7 @@ void main() {
     }
     expect(slow.asked, 1);
     expect(find.bySemanticsLabel(RegExp('^In. ')), findsOneWidget);
+    await settle(t, 1000);
     read(demoNight.tickets[4].code);
     await t.pump(const Duration(milliseconds: 100));
     expect(slow.asked, 2, reason: 'the next guest does not have to wait for the ticket to fall');
@@ -152,7 +153,7 @@ void main() {
         ),
       ),
     );
-    for (var i = 0; i < 12; i++) {
+    for (var i = 0; i < 24; i++) {
       read(demoNight.tickets[3 + i % 2].code);
       await t.pump(const Duration(milliseconds: 100));
       expect(find.bySemanticsLabel(RegExp('^Used')), findsNothing, reason: 'frame $i');
@@ -194,6 +195,55 @@ void main() {
     await frames(5);
     expect(find.bySemanticsLabel(RegExp('^In. ')), findsOneWidget, reason: 'now the good one has its turn');
     await settle(t, 5000);
+  });
+
+  testWidgets('a good ticket read first: its IN can be seen before the used one beside it is refused', (t) async {
+    final desk = await KeeperDesk.open(night: demoNight, door: 'Front', shelf: MemoryShelf());
+    await desk.scan(demoNight.tickets[1].code);
+    late ValueChanged<String> read;
+    await show(
+      t,
+      MaterialApp(
+        home: DoorPhone(
+          desk: desk,
+          doors: (_) => const SizedBox(),
+          window: (_, r) {
+            read = r;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    var seen = 0;
+    for (var i = 0; i < 30; i++) {
+      read(demoNight.tickets[2].code);
+      read(demoNight.tickets[1].code);
+      await t.pump(const Duration(milliseconds: 100));
+      if (find.bySemanticsLabel(RegExp('^In. ')).evaluate().isNotEmpty) seen += 100;
+    }
+    expect(seen, inInclusiveRange(900, 1300));
+    expect(find.bySemanticsLabel(RegExp('^Used')), findsOneWidget);
+  });
+
+  testWidgets('a far phone that is removed without internet does not look dead', (t) async {
+    final c = MemoryCupboard(), cloud = FakeCloud()..silent = true, far = newKept(demoNight, 'Back', visitor: true);
+    await c.put(far);
+    final tear = Tear(id: 'x', ticket: demoNight.tickets.first.id, door: 'Back', at: DateTime.utc(2027));
+    await c.shelf(demoNight.id).write({'tear': tear.toJson(), 'shared': true});
+    await show(
+      t,
+      MaterialApp(
+        home: TicketsPage(kept: far, cupboard: c, cloud: cloud),
+      ),
+    );
+    await t.tap(find.text('Remove'));
+    await t.pump();
+    expect(find.text('Asking the server what it has'), findsOneWidget);
+    await settle(t, 3500);
+    expect(find.textContaining('may not know 1 ticket'), findsOneWidget);
+    cloud.silent = false;
+    await t.tap(find.text('Keep it'));
+    await settle(t);
   });
 
   testWidgets('a name that is taken: the camera waits, and one touch joins with the next name', (t) async {
