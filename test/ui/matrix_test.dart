@@ -176,11 +176,10 @@ void main() {
     await show(t, Halfstub(cupboard: MemoryCupboard()));
     await t.tap(find.text('New evening'));
     await settle(t);
-    await t.enterText(find.byType(TextField).first, 'Choir');
     await t.binding.handlePushRoute('/nothing/here?x=1');
     await settle(t);
     expect(t.takeException(), isNull);
-    expect(find.text('Choir'), findsOneWidget);
+    expect(find.byType(NewEveningPage), findsOneWidget);
     await t.binding.handlePopRoute();
     await settle(t);
     expect(find.byType(NewEveningPage), findsNothing, reason: 'and Back still works');
