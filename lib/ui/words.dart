@@ -82,14 +82,16 @@ Print printOf(Night night, Ticket ticket, {required String word, required String
 
 /// The same, for ears.
 String spoken(Answer a) => switch (a) {
-  LetIn(:final ticket, :final tear) =>
-    'In. ${ticket.guest}, seat ${ticket.seat}${tear.alone ? '. This door is alone' : ''}',
+  LetIn(:final ticket, :final tear) => 'In. ${who(ticket)}${tear.alone ? '. This door is alone' : ''}',
   AlreadyIn(:final ticket, :final first) =>
     'Used. ${ticket.guest} went in at ${clock(first.at)}, ${doorName(first.door)}',
   NotTonight(:final night) => 'Not tonight. This ticket is for ${night.title}, ${day(night.startsAt)}',
   NoSuchTicket(:final code) => 'No ticket has the code ${shown(code)}',
-  CouldNotSave() => 'This phone can not save. Nobody was let in',
+  CouldNotSave(:final unsure) =>
+    'This phone can not save. Nobody was let in${unsure ? '. Free some space, then scan it on this phone again' : ''}',
 };
+
+String who(Ticket t) => t.seat.isEmpty ? t.guest : '${t.guest}, seat ${t.seat}';
 
 /// A code from a stranger's sticker can be a whole web address.
 String shown(String code) => code.characters.length > 24 ? '${code.characters.take(24)}…' : code;

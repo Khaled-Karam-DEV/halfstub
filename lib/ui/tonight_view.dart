@@ -7,6 +7,7 @@ import '../data/desk.dart';
 import '../domain/box.dart';
 import '../domain/night.dart';
 import 'look.dart';
+import 'parts.dart';
 import 'words.dart';
 
 /// The whole roll at a glance, who let how many in, and what somebody has to look at.
@@ -138,7 +139,10 @@ class _ClashRow extends StatelessWidget {
         children: [
           SizedBox(
             width: 76,
-            child: Text(t.seat, maxLines: 1, style: type(22, width: 85, weight: 850, colour: Paints.alarm)),
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Seat(t.seat, style: type(22, width: 85, weight: 850, colour: Paints.alarm)),
+            ),
           ),
           Expanded(
             child: Column(

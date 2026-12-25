@@ -9,6 +9,7 @@ import 'package:halfstub/data/demo_night.dart';
 import 'package:halfstub/data/desk.dart';
 import 'package:halfstub/data/open_door.dart';
 import 'package:halfstub/data/shelf.dart';
+import 'package:halfstub/domain/box.dart';
 import 'package:halfstub/domain/night.dart';
 import 'package:halfstub/link/invite.dart';
 import 'package:halfstub/link/line.dart';
@@ -16,10 +17,12 @@ import 'package:halfstub/link/secret_line.dart';
 import 'package:halfstub/main.dart';
 import 'package:halfstub/ui/camera_window.dart';
 import 'package:halfstub/ui/door_phone.dart';
+import 'package:halfstub/ui/guests_view.dart';
 import 'package:halfstub/ui/join_page.dart';
 import 'package:halfstub/ui/new_evening_page.dart';
 import 'package:halfstub/ui/real_door_page.dart';
 import 'package:halfstub/ui/tickets_page.dart';
+import 'package:halfstub/ui/words.dart';
 
 import '../data/cloud_test.dart' show FakeCloud;
 import 'kit.dart';
@@ -46,6 +49,18 @@ class FullCupboard extends MemoryCupboard {
   bool full = true;
   @override
   Future<void> put(Kept k) => full ? throw const CantSave() : super.put(k);
+}
+
+class _Muted implements Line {
+  _Muted(this._line, this._muted);
+  final Line _line;
+  final bool Function() _muted;
+  @override
+  Stream<Message> get incoming => _line.incoming.where((_) => !_muted());
+  @override
+  void send(Message m) => _line.send(m);
+  @override
+  Future<void> close() => _line.close();
 }
 
 void main() {
@@ -285,6 +300,121 @@ void main() {
     expect([nextName('Side'), nextName('Side 2'), nextName('a' * 20)], ['Side 2', 'Side 3', '${'a' * 18} 2']);
   });
 
+  test('for ears: no seat is not read as an empty one, and an unsure no says where to try again', () {
+    final n = demoNight, t = n.tickets.first, tear = Tear(id: 'x', ticket: t.id, door: 'Side', at: n.startsAt);
+    final free = Ticket(id: t.id, code: t.code, guest: 'Ann', seat: '');
+    expect(spoken(LetIn(free, tear)), 'In. Ann');
+    expect(spoken(LetIn(t, tear)), 'In. ${t.guest}, seat ${t.seat}');
+    expect(spoken(const CouldNotSave(unsure: true)), contains('on this phone again'));
+  });
+
+  testWidgets('what the screen says about who knows it is true', (t) async {
+    final shelf = MemoryShelf(), sideShelf = MemoryShelf();
+    final box = await KeeperDesk.open(night: demoNight, door: 'Far', shelf: shelf);
+    final lines = <Line>[];
+    var cut = false;
+    Future<Line> dial() async {
+      if (cut) throw const LineLost();
+      final (a, b) = MemoryLine.pair(delay: Duration.zero);
+      box.attach(a);
+      lines.add(b);
+      return b;
+    }
+
+    late DoorDesk side;
+    unawaited(DoorDesk.join(dial: dial, door: 'Side', phone: 'p', shelf: (_) async => sideShelf).then((d) => side = d));
+    await settle(t, 200);
+    Future<void> check(Desk desk, int i) async {
+      await show(
+        t,
+        MaterialApp(
+          home: DoorPhone(
+            key: UniqueKey(),
+            desk: desk,
+            doors: (_) => const SizedBox(),
+            window: (_, _) => const SizedBox(),
+          ),
+        ),
+      );
+      await t.enterText(find.byType(TextField), demoNight.tickets[i].code);
+      await t.tap(find.text('Check'));
+      await settle(t);
+    }
+
+    await check(box, 1);
+    expect(find.text('The connected doors know it'), findsOneWidget);
+    cut = true;
+    for (final l in lines) {
+      unawaited(l.close());
+    }
+    await settle(t, 200);
+    await check(side, 2);
+    expect(find.textContaining('Only this phone knows it yet'), findsOneWidget);
+    await check(box, 3);
+    expect(find.text('Saved on this phone'), findsOneWidget);
+    sideShelf.full = true;
+    await check(side, 4);
+    expect(find.textContaining('or use another phone'), findsOneWidget);
+    await settle(t, 5000);
+    side.dispose();
+    box.dispose();
+    await settle(t, 100);
+  });
+
+  testWidgets('a guest found by name, whose answer got lost, can still be let in here', (t) async {
+    final sideShelf = MemoryShelf(), guest = demoNight.tickets[1];
+    final box = await KeeperDesk.open(night: demoNight, door: 'Far', shelf: MemoryShelf());
+    var deaf = false;
+    late DoorDesk side;
+    unawaited(
+      DoorDesk.join(
+        dial: () async {
+          if (deaf) throw const LineLost();
+          final (a, b) = MemoryLine.pair(delay: Duration.zero);
+          box.attach(a);
+          return _Muted(b, () => deaf);
+        },
+        door: 'Side',
+        phone: 'p',
+        shelf: (_) async => sideShelf,
+      ).then((d) => side = d),
+    );
+    await settle(t, 200);
+    await show(
+      t,
+      MaterialApp(
+        home: DoorPhone(desk: side, doors: (_) => const SizedBox(), window: (_, _) => const SizedBox()),
+      ),
+    );
+    Future<void> open() async {
+      await t.tap(find.text('Guests'));
+      await settle(t);
+      await t.enterText(find.byType(TextField), guest.guest);
+      await settle(t);
+      await t.tap(find.byType(GuestRow).first);
+      await settle(t);
+    }
+
+    await open();
+    deaf = sideShelf.full = true;
+    await t.tap(find.text('Tear this ticket'));
+    await settle(t, 4000);
+    expect(find.textContaining('scan it on this phone again'), findsOneWidget);
+    deaf = sideShelf.full = false;
+    await settle(t, 9000);
+    expect((side.standing, side.box.tearOf(guest.id) != null), (Standing.joined, true));
+    await t.tap(find.text('Next guest'));
+    await settle(t);
+    await open();
+    await t.tap(find.text('Tear this ticket'));
+    await settle(t);
+    expect(find.text('The box has it'), findsOneWidget);
+    await settle(t, 5000);
+    side.dispose();
+    box.dispose();
+    await settle(t, 100);
+  });
+
   testWidgets('a door behind a box only says what it knows', (t) async {
     final box = await KeeperDesk.open(night: demoNight, door: 'Far', shelf: MemoryShelf());
     late DoorDesk side;
@@ -349,11 +479,11 @@ void main() {
     await t.enterText(find.byType(TextField), demoNight.tickets[1].code);
     await t.tap(find.text('Check'));
     await settle(t);
-    expect(find.text('Every door knows it'), findsNothing);
+    expect(find.text('The server has it'), findsNothing);
     expect(find.textContaining('Only this phone knows it yet'), findsOneWidget);
     cloud.broken = false;
     await round();
-    expect(find.text('Every door knows it'), findsOneWidget);
+    expect(find.text('The server has it'), findsOneWidget);
     await settle(t, 5000);
     cloud.no = 'not_yours';
     await round();

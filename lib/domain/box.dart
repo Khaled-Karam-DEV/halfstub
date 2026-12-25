@@ -116,5 +116,9 @@ class StubBox {
 
 /// The phone could not save, so nobody was let in.
 class CouldNotSave extends Answer {
-  const CouldNotSave();
+  const CouldNotSave({this.unsure = false});
+
+  /// The box was asked and its answer got lost. It may count the ticket as used now, so only this phone,
+  /// which asked, can still let the guest in.
+  final bool unsure;
 }

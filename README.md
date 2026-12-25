@@ -8,8 +8,9 @@ This repository is being built. The app starts on an invented evening at an inve
 flutter run
 ```
 
-Everything the checks on GitHub do, on your own computer:
+The checks, on your own computer. The second line adds what else runs on GitHub: the database rules (needs Docker), the main path in a real Chrome, and the Android release build.
 
 ```
 dart run tool/check.dart
+dart run tool/check.dart database browser apk
 ```

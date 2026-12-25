@@ -146,6 +146,15 @@ Future<bool> ask(BuildContext context, String title, String text, {required Stri
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
+            style: ButtonStyle(
+              minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+              side: WidgetStateProperty.resolveWith(
+                (s) => s.contains(WidgetState.focused) ? const BorderSide(color: Paints.ink, width: 3) : null,
+              ),
+              shape: const WidgetStatePropertyAll(
+                RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(4))),
+              ),
+            ),
             child: Text(no, style: type(17, weight: 700)),
           ),
           CardButton(yes, dark: true, onPressed: () => Navigator.of(context).pop(true)),
@@ -153,6 +162,21 @@ Future<bool> ask(BuildContext context, String title, String text, {required Stri
       ),
     ) ??
     false;
+
+/// A seat is what the guest is led to, so a long one gets smaller and is never cut.
+class Seat extends StatelessWidget {
+  const Seat(this.seat, {required this.style, super.key});
+  final String seat;
+  final TextStyle style;
+  @override
+  Widget build(BuildContext context) => seat.isEmpty
+      ? const SizedBox.shrink()
+      : FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(seat, maxLines: 1, style: style),
+        );
+}
 
 /// Lets in what the database lets in, and never half a letter. It waits while a word is still being put together.
 class Fits extends TextInputFormatter {

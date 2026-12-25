@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cloud.dart';
@@ -20,7 +22,16 @@ class SupabaseCloud implements Cloud {
         _in = null;
       }
     }
-    return client.rpc<Object?>(function, params: args).timeout(_patience);
+    Future<Object?> call() => client.rpc<Object?>(function, params: args).timeout(_patience);
+    try {
+      return await call();
+    } on PostgrestException catch (e) {
+      // Too old, says the server. This phone's clock is slow, so it did not see that itself.
+      if (e.code != 'PGRST303') rethrow;
+      // Two questions at once: the client renews it once for both.
+      await client.auth.refreshSession().timeout(_patience);
+      return call();
+    }
   }
 }
 
@@ -32,8 +43,20 @@ class SupabaseCloud implements Cloud {
   if (k.isEmpty || at == null || !at.hasAuthority || !{'https', 'http'}.contains(at.scheme)) {
     throw const FormatException('SUPABASE_URL and SUPABASE_KEY belong together. One is missing or wrong.');
   }
-  if (k.startsWith('sb_secret_') || k.contains('service_role')) {
+  if (k.startsWith('sb_secret_') || (_role(k) ?? 'anon') != 'anon') {
     throw const FormatException('SUPABASE_KEY is a secret key. The app needs the publishable one.');
   }
   return (url: u, key: k);
+}
+
+/// Older keys are three parts with dots between them, and the role is written inside the second. Null for a new key.
+String? _role(String key) {
+  final parts = key.split('.');
+  if (parts.length != 3) return null;
+  try {
+    final inside = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+    return inside is Map ? '${inside['role']}' : 'unknown';
+  } on FormatException {
+    return 'unknown';
+  }
 }

@@ -85,6 +85,15 @@ Tear tear(String id, String ticket, {String door = 'Front', DateTime? at, bool a
     Tear(id: id, ticket: ticket, door: door, at: at ?? DateTime.now().toUtc(), alone: alone);
 
 void main() {
+  test('a ticket of another evening tears nothing, even for somebody who has both', () async {
+    final p = await Phone.open(), n = aNight(), other = aNight();
+    await p.make(n.json);
+    await p.make(other.json);
+    expect(await p.put(n.id, tear(fresh(), other.tickets[0])), 'stranger');
+    expect(await p.put(other.id, tear(fresh(), other.tickets[0])), 'torn');
+    expect((await p.open_(n.id))['tears'], isEmpty);
+  });
+
   test('the story: the database says the same as the box in the app', () async {
     final p = await Phone.open(), n = aNight();
     final code = (await p.make(n.json))['code'];

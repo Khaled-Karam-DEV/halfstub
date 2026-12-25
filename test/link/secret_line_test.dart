@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -143,6 +144,131 @@ void main() {
     expect(got.length, 2);
     replay.destroy();
     await sub.cancel();
+    await spy.close();
+  });
+
+  test('within one talk too: the same words never look the same, and a repeated message ends the line', () async {
+    final said = <int>[];
+    late Socket toBox;
+    final spy = await ServerSocket.bind(here, 0);
+    spy.listen((s) async {
+      toBox = await Socket.connect(here, server.port);
+      s.listen(
+        (d) {
+          said.addAll(d);
+          toBox.add(d);
+        },
+        onDone: toBox.destroy,
+        onError: (Object _) {},
+      );
+      toBox.listen(s.add, onDone: s.destroy, onError: (Object _) {});
+    });
+    final got = <Message>[], over = Completer<void>();
+    final sub = lines.stream.listen((l) => l.incoming.listen(got.add, onDone: over.complete));
+    final door = await callBox(Invite(addresses: ['127.0.0.1'], port: spy.port, key: key));
+    const words = {'claim': 'same words'};
+    door
+      ..send(words)
+      ..send(words);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(got, [words, words]);
+    // Four bytes for the size, the words, and sixteen that prove them.
+    final one = 4 + jsonEncode(words).length + 16, last = said.sublist(said.length - one);
+    expect(last.sublist(4), isNot(said.sublist(said.length - 2 * one + 4, said.length - one)));
+    toBox.add(last);
+    await over.future.timeout(const Duration(seconds: 2));
+    expect(got.length, 2, reason: 'played again, it is not heard');
+    await door.close();
+    await sub.cancel();
+    await spy.close();
+  });
+
+  test('each direction has a key of its own', () async {
+    final down = <int>[], up = <int>[];
+    final spy = await ServerSocket.bind(here, 0);
+    spy.listen((s) async {
+      final on = await Socket.connect(here, server.port);
+      s.listen(
+        (d) {
+          up.addAll(d);
+          on.add(d);
+        },
+        onDone: on.destroy,
+        onError: (Object _) {},
+      );
+      on.listen(
+        (d) {
+          down.addAll(d);
+          s.add(d);
+        },
+        onDone: s.destroy,
+        onError: (Object _) {},
+      );
+    });
+    final door = await callBox(Invite(addresses: ['127.0.0.1'], port: spy.port, key: key));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    // Both start with the same words under the same number. With one key they would look the same,
+    // and whoever has both could work out what was said.
+    expect(up.length, down.length);
+    expect(up.sublist(24), isNot(down.sublist(24)));
+    await door.close();
+    await spy.close();
+  });
+
+  test('before the key is proved, nobody may announce something large', () async {
+    final s = await Socket.connect(here, server.port), over = s.drain<void>().catchError((Object _) {});
+    s.add([0x48, 0x53, 0x54, 1, ...List.filled(16, 7), 0, 0, 2, 0]);
+    await over.timeout(const Duration(seconds: 1), onTimeout: () => fail('it waits for all of it'));
+    s.destroy();
+  });
+
+  test('strangers from many addresses can not fill the phone', () async {
+    final rude = [
+      for (var i = 0; i < 32; i++)
+        await Socket.connect(here, server.port, sourceAddress: '127.0.0.${2 + i ~/ 8}')
+          ..drain<void>().ignore(),
+    ];
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    // ignore: close_sinks, it is destroyed below
+    final late = await Socket.connect(here, server.port, sourceAddress: '127.0.0.9');
+    await late
+        .drain<void>()
+        .catchError((Object _) {})
+        .timeout(const Duration(seconds: 1), onTimeout: () => fail('one more is waiting'));
+    for (final s in [...rude, late]) {
+      s.destroy();
+    }
+  });
+
+  test('a phone that reads nothing any more is hung up on, before the memory is full', () async {
+    final boxSide = lines.stream.first, door = await callBox(invite());
+    await boxSide; // and nobody listens to it
+    var over = false;
+    unawaited(door.incoming.drain<void>().whenComplete(() => over = true));
+    final large = {'x': 'a' * (1 << 20)};
+    for (var i = 0; i < 60 && !over; i++) {
+      door.send(large);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    expect(over, isTrue);
+  });
+
+  test('what nobody reads yet stays outside, and does not fill the memory', () async {
+    final boxSide = lines.stream.first;
+    final spy = await ServerSocket.bind(here, 0);
+    late Socket toBox;
+    spy.listen((s) async {
+      toBox = await Socket.connect(here, server.port);
+      s.listen(toBox.add, onError: (Object _) {});
+      toBox.listen(s.add, onDone: s.destroy, onError: (Object _) {});
+    });
+    final door = await callBox(Invite(addresses: ['127.0.0.1'], port: spy.port, key: key)), box = await boxSide;
+    toBox.add(Uint8List(64 << 20));
+    final all = toBox.flush().then((_) => true, onError: (Object _) => true);
+    expect(await all.timeout(const Duration(seconds: 2), onTimeout: () => false), isFalse, reason: 'it took all of it');
+    await box.close();
+    await door.close();
+    toBox.destroy();
     await spy.close();
   });
 

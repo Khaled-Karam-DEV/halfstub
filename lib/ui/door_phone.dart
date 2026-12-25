@@ -138,7 +138,12 @@ class DoorPhoneState extends State<DoorPhone> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (alone) Band(_aloneWords) else if (_farWords case final String words) Band(words),
-                  Expanded(child: _body(context)),
+                  Expanded(
+                    // On a wide window a door is still held like a card, not like a banner.
+                    child: Center(
+                      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 720), child: _body(context)),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -207,7 +212,9 @@ class DoorPhoneState extends State<DoorPhone> {
   /// Found by name. Opening is not tearing: that needs a second, separate touch.
   Widget _opened_(Ticket t) {
     final night = _desk.box.night, said = _desk.box.check(t.code);
-    if (said != null) return _AnswerView(said, desk: _desk, server: widget.server, onNext: next, next: 'Back');
+    if (said != null && !_desk.owes(t)) {
+      return _AnswerView(said, desk: _desk, server: widget.server, onNext: next, next: 'Back');
+    }
     return Padding(
       padding: const EdgeInsets.all(Gap.page),
       child: Column(
@@ -216,7 +223,7 @@ class DoorPhoneState extends State<DoorPhone> {
           Expanded(
             child: Semantics(
               container: true,
-              label: 'Ticket of ${t.guest}, seat ${t.seat}. Still outside',
+              label: 'Ticket of ${who(t)}. Still outside',
               child: TicketCard(
                 state: CardState.whole,
                 print: printOf(night, t, word: 'WAIT', note: 'Still outside', stub: _desk.door),
@@ -436,7 +443,9 @@ class _AnswerView extends StatelessWidget {
       final CloudSync s when !s.knows(tear) => 'Saved on this phone. Doors elsewhere hear of it through the server.',
       // What the box could tell the others is not known here.
       _ when desk is DoorDesk => 'The box has it',
-      _ => desk.doors.length > 1 || server != null ? 'Every door knows it' : 'Saved on this phone',
+      // A door that is alone now is not among them.
+      _ when desk.doors.length > 1 => 'The connected doors know it',
+      _ => server != null ? 'The server has it' : 'Saved on this phone',
     },
     AlreadyIn(:final first) => 'This ticket was torn at ${clock(first.at)}, ${doorName(first.door)}.',
     _ => '',
@@ -511,6 +520,10 @@ class _AnswerView extends StatelessWidget {
         desk.standing == Standing.alone
             ? 'Nobody tonight has the code ${shown(code)}. It may be for another evening: this door is alone and can’t ask.'
             : 'Nobody has the code ${shown(code)}. Read it again, or look the guest up by name.',
+      ),
+      CouldNotSave(unsure: true) => (
+        'Not saved',
+        'This phone can’t save, so nobody was let in. The other doors may count this ticket as used now. Free some space, then scan it on this phone again.',
       ),
       _ => ('Not saved', 'This phone can’t save, so nobody was let in. Free some space on it, or use another phone.'),
     };

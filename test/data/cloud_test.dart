@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halfstub/data/cloud.dart';
@@ -9,6 +11,7 @@ import 'package:halfstub/data/shelf.dart';
 import 'package:halfstub/data/supabase_cloud.dart';
 import 'package:halfstub/domain/box.dart';
 import 'package:halfstub/domain/night.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide Session;
 
 /// The rules of the database in a few lines. The real ones are tried in test/database.
 class FakeCloud implements Cloud {
@@ -240,14 +243,75 @@ void main() {
     expect(await unsent(c, a.box), isNull);
   });
 
+  test(
+    'the server finds the session too old, but this phone, with a slow clock, does not: it renews it once',
+    () async {
+      String pass(int n) => [
+        '{"alg":"HS256","typ":"JWT"}',
+        '{"sub":"u","n":$n,"exp":${DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600}}',
+        'x',
+      ].map((p) => base64Url.encode(utf8.encode(p)).replaceAll('=', '')).join('.');
+      var renewed = 0, asked = 0, never = false;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((r) async {
+        await r.drain<void>();
+        Object? body;
+        if (r.uri.path.startsWith('/auth')) {
+          if (r.uri.path.endsWith('/token')) renewed++;
+          body = {
+            'access_token': pass(renewed),
+            'refresh_token': 'r',
+            'token_type': 'bearer',
+            'expires_in': 3600,
+            'user': {'id': 'u', 'aud': 'a', 'created_at': '2027-01-01T00:00:00Z', 'app_metadata': <String, Object?>{}},
+          };
+        } else {
+          asked++;
+          final old = never || r.headers.value('authorization') != 'Bearer ${pass(1)}' && renewed == 0;
+          r.response.statusCode = old ? 401 : 200;
+          body = old ? {'code': 'PGRST303', 'message': 'JWT expired'} : {'fine': true};
+        }
+        r.response.headers.contentType = ContentType.json;
+        r.response.write(jsonEncode(body));
+        await r.response.close();
+      });
+      final client = SupabaseClient(
+        'http://127.0.0.1:${server.port}',
+        'sb_publishable_x',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      );
+      final cloud = SupabaseCloud(client);
+      expect(await Future.wait([cloud.ask('news', {}), cloud.ask('news', {})]), [
+        {'fine': true},
+        {'fine': true},
+      ]);
+      expect(renewed, 1, reason: 'two questions, one new session');
+      never = true;
+      asked = 0;
+      await expectLater(cloud.ask('news', {}), throwsA(isA<PostgrestException>()));
+      expect((asked, renewed), (2, 2), reason: 'once, not for ever');
+      await client.dispose();
+      await server.close(force: true);
+    },
+  );
+
   test('half a setting stops the app instead of showing invented guests', () {
     expect(serverSettings('', ' '), isNull);
     expect(serverSettings('https://a.example', 'sb_publishable_x')!.url, 'https://a.example');
+    String oldKey(String role) => [
+      '{"alg":"HS256"}',
+      '{"role":"$role"}',
+      'x',
+    ].map((p) => base64Url.encode(utf8.encode(p)).replaceAll('=', '')).join('.');
+    expect(serverSettings('https://a.example', oldKey('anon'))!.key, oldKey('anon'));
     for (final (u, k) in [
       ('https://a.example', ''),
       ('', 'sb_publishable_x'),
       ('a.example', 'sb_publishable_x'),
       ('https://a.example', 'sb_secret_x'),
+      ('https://a.example', oldKey('service_role')),
+      ('https://a.example', oldKey('supabase_admin')),
+      ('https://a.example', 'a.b.c'),
     ]) {
       expect(() => serverSettings(u, k), throwsFormatException, reason: '$u $k');
     }
