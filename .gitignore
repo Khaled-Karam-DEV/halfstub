@@ -22,3 +22,6 @@ key.properties
 # Supabase CLI
 supabase/.temp/
 supabase/.branches/
+
+# The link to the Vercel project
+.vercel
