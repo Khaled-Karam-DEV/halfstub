@@ -159,6 +159,26 @@ class KeeperDesk extends Desk {
     return what;
   }
 
+  /// Something above this box has spoken, such as the server where two boxes meet. Its word counts here too.
+  Future<void> learn(List<Tear> tears, List<Clash> clashes) => _turn(() async {
+    var news = false;
+    for (final t in tears) {
+      if (box.wouldPut(t) == Put.stranger || box.tearOf(t.ticket)?.id == t.id) continue;
+      await _shelf.write({'kept': t.toJson()});
+      box.accept(t);
+      news = true;
+      _tellAll({'kept': t.toJson()});
+    }
+    for (final c in clashes) {
+      if (box.wouldPut(c.extra) == Put.again && box.tearOf(c.kept.ticket)?.id == c.kept.id) continue;
+      await _shelf.write({'clash': c.toJson()});
+      box.acceptClash(c);
+      news = true;
+      _tellAll({'clash': c.toJson()});
+    }
+    if (news) _changed();
+  });
+
   void _tellAll(Message m) {
     for (final g in _guests) {
       if (g.door != null) g.line.send(m);

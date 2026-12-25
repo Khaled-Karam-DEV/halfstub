@@ -12,7 +12,15 @@ import 'shelf.dart';
 
 /// One evening on this phone, and the part this phone has in it.
 class Kept {
-  const Kept({required this.night, required this.door, this.others = const [], this.key, this.port = 0, this.invite});
+  const Kept({
+    required this.night,
+    required this.door,
+    this.others = const [],
+    this.key,
+    this.port = 0,
+    this.invite,
+    this.visitor = false,
+  });
   final Night night;
   final List<Night> others;
   final String door;
@@ -25,6 +33,9 @@ class Kept {
   final Invite? invite;
   bool get isKeeper => key != null;
 
+  /// This phone got the evening with a door code. It is not this phone's to put on the server, or to take off it.
+  final bool visitor;
+
   Kept copy({int? port, Invite? invite, String? door}) => Kept(
     night: night,
     door: door ?? this.door,
@@ -32,6 +43,7 @@ class Kept {
     key: key,
     port: port ?? this.port,
     invite: invite ?? this.invite,
+    visitor: visitor,
   );
 
   Message toJson() => {
@@ -41,6 +53,7 @@ class Kept {
     if (key != null) 'key': base64Url.encode(key!),
     'port': port,
     if (invite != null) 'invite': '$invite',
+    if (visitor) 'visitor': true,
   };
 
   static Kept? read(Object? j) {
@@ -58,6 +71,7 @@ class Kept {
         key: box,
         port: port,
         invite: to,
+        visitor: j['visitor'] == true,
       );
     }
     return null;
@@ -163,5 +177,5 @@ class FileCupboard implements Cupboard {
 }
 
 /// A new evening on this phone, with the box here.
-Kept newKept(Night night, String door, {List<Night> others = const []}) =>
-    Kept(night: night, door: door, others: others, key: randomBytes(32));
+Kept newKept(Night night, String door, {List<Night> others = const [], bool visitor = false}) =>
+    Kept(night: night, door: door, others: others, key: randomBytes(32), visitor: visitor);

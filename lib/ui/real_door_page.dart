@@ -38,6 +38,7 @@ class _RealDoorPageState extends State<RealDoorPage> {
         constraints: const BoxConstraints(maxWidth: 560),
         child: DoorPhone(
           desk: widget.door.desk,
+          server: widget.door.server,
           onLeave: () => Navigator.of(context).pop(),
           window: (_, onRead) => CameraWindow(onRead: onRead),
           doors: (_) => _Doors(widget.door),

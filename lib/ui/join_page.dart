@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/cloud.dart';
 import '../data/cupboard.dart';
 import '../data/desk.dart';
 import '../data/open_door.dart';
@@ -16,8 +17,9 @@ import 'sheet.dart';
 
 /// Reads the code on the box phone. With [again] the same evening is found at a new place.
 class JoinPage extends StatefulWidget {
-  const JoinPage({required this.cupboard, this.again, this.window, super.key});
+  const JoinPage({required this.cupboard, this.cloud, this.again, this.window, super.key});
   final Cupboard cupboard;
+  final Cloud? cloud;
   final OpenDoor? again;
 
   /// For tests: something else than the camera.
@@ -27,13 +29,14 @@ class JoinPage extends StatefulWidget {
 }
 
 class _JoinPageState extends State<JoinPage> {
-  final _door = TextEditingController(text: 'Side');
+  final _door = TextEditingController(text: 'Side'), _code = TextEditingController();
   bool _busy = false;
   String? _said;
 
   @override
   void dispose() {
     _door.dispose();
+    _code.dispose();
     super.dispose();
   }
 
@@ -55,6 +58,38 @@ class _JoinPageState extends State<JoinPage> {
       return;
     }
     unawaited(_join(invite));
+  }
+
+  /// For a phone far away from the first one: over the internet, with the door code.
+  Future<void> _joinFar() async {
+    if (_code.text.trim().isEmpty || _door.text.trim().isEmpty || _busy) return;
+    setState(() {
+      _busy = true;
+      _said = null;
+    });
+    OpenDoor? door;
+    String? said;
+    try {
+      final kept = await joinByCode(widget.cloud!, _code.text, _door.text.trim(), widget.cupboard);
+      door = await OpenDoor.open(kept, widget.cupboard, cloud: widget.cloud);
+    } on CloudSaysNo catch (e) {
+      said = switch (e.why) {
+        'code' => 'No evening has this door code. Codes change when the organiser makes a new one.',
+        'wait' => 'Too many wrong codes. Try again in an hour.',
+        'full' => 'This evening has as many doors as it can have.',
+        _ => 'The server did not accept this.',
+      };
+    } on CantSave {
+      said = 'This phone can’t save. Free some space on it, or use another phone.';
+    } on Exception {
+      said = 'No internet. A phone next to the first one can join without it, with the code above.';
+    }
+    if (!mounted) return unawaited(door?.close());
+    if (door != null) return Navigator.of(context).pop(door);
+    setState(() {
+      _busy = false;
+      _said = said;
+    });
   }
 
   Future<void> _join(Invite invite) async {
@@ -125,6 +160,32 @@ class _JoinPageState extends State<JoinPage> {
           ),
         ),
       ),
+      if (widget.cloud != null && widget.again == null) ...[
+        const SizedBox(height: 20),
+        Text(
+          'Is the first phone somewhere else? Ask the organiser for the door code.',
+          style: type(17, colour: Paints.white, weight: 450, height: 1.35),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _code,
+                maxLength: 40,
+                autocorrect: false,
+                textCapitalization: TextCapitalization.characters,
+                onSubmitted: (_) => _joinFar(),
+                style: type(18, colour: Paints.white, weight: 600),
+                cursorColor: Paints.white,
+                decoration: fieldLook('Door code'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            CardButton('Join', onPressed: _busy ? null : _joinFar),
+          ],
+        ),
+      ],
       if (_said != null) ...[
         const SizedBox(height: 16),
         Semantics(

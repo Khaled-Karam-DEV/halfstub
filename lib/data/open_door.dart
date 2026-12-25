@@ -5,12 +5,16 @@ import 'dart:typed_data';
 import '../domain/night.dart';
 import '../link/box_server.dart';
 import '../link/invite.dart';
+import 'cloud.dart';
 import 'cupboard.dart';
 import 'desk.dart';
 
 /// An evening that is open on a real phone: its desk, and the way in for other phones.
 class OpenDoor {
-  OpenDoor._(this.desk, this._kept, this.cupboard, this._server);
+  OpenDoor._(this.desk, this._kept, this.cupboard, this._server, [this.server]);
+
+  /// Where boxes meet that can't reach each other. Null without a server.
+  final CloudSync? server;
   final Desk desk;
   final Cupboard cupboard;
   final BoxServer? _server;
@@ -19,7 +23,7 @@ class OpenDoor {
   /// The key of the box, on the phone that keeps it.
   Uint8List? get key => _kept.key;
 
-  static Future<OpenDoor> open(Kept kept, Cupboard cupboard, {bool link = true}) async {
+  static Future<OpenDoor> open(Kept kept, Cupboard cupboard, {bool link = true, Cloud? cloud}) async {
     if (!kept.isKeeper) {
       final desk = await DoorDesk.reopen(
         night: kept.night,
@@ -47,7 +51,13 @@ class OpenDoor {
         // Without a network there is still a door. The page about the doors says what is missing.
       }
     }
-    return OpenDoor._(desk, kept, cupboard, server);
+    return OpenDoor._(
+      desk,
+      kept,
+      cupboard,
+      server,
+      cloud == null ? null : (CloudSync(desk, cloud, maker: !kept.visitor)..start()),
+    );
   }
 
   /// Reads the code of the box phone, gets the evening from it, and keeps it here.
@@ -90,6 +100,7 @@ class OpenDoor {
   }
 
   Future<void> close() async {
+    server?.dispose();
     desk.dispose();
     await _server?.close();
   }

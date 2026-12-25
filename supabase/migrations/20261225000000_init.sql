@@ -280,6 +280,24 @@ begin
   return jsonb_build_object('answers', answers);
 end $$;
 
+-- What came after the last time this phone asked. All writers of a night wait for its lock, so the numbers
+-- arrive in order and none can slip in behind one that was already read.
+create function public.news(night_id text, tears_after bigint, clashes_after bigint) returns jsonb
+  language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not private.is_door(night_id) then return '{"no": "not_yours"}'; end if;
+  return jsonb_build_object(
+    'tears', coalesce((select jsonb_agg(private.tear(t.ticket, t.id, t.door, t.at, t.alone) order by t.came)
+      from public.tears t where t.night = night_id and t.came > tears_after), '[]'),
+    'clashes', coalesce((select jsonb_agg(jsonb_build_object(
+        'kept', private.tear(t.ticket, t.id, t.door, t.at, t.alone),
+        'extra', private.tear(c.ticket, c.id, c.door, c.at, c.alone)) order by c.came)
+      from public.clashes c join public.tears t on t.ticket = c.ticket
+      where c.night = night_id and c.came > clashes_after), '[]'),
+    'tearsAt', coalesce((select max(t.came) from public.tears t where t.night = night_id), 0),
+    'clashesAt', coalesce((select max(c.came) from public.clashes c where c.night = night_id), 0));
+end $$;
+
 -- Guests' names should not stay for ever. The organiser removes the night, and everything goes with it.
 create function public.remove_night(night_id text) returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
@@ -299,7 +317,7 @@ alter table private.wrong_codes enable row level security;
 
 revoke all on all functions in schema public, private from public, anon, authenticated;
 grant execute on function public.my_nights(), public.open_night(text), public.make_night(jsonb, text), public.new_door_code(text),
-  public.join_night(text, text), public.put_tears(text, jsonb, text), public.remove_night(text) to authenticated;
+  public.join_night(text, text), public.put_tears(text, jsonb, text), public.news(text, bigint, bigint), public.remove_night(text) to authenticated;
 
 -- Whatever comes later starts closed. The built-in right of "public" only goes without "in schema".
 alter default privileges revoke execute on functions from public;

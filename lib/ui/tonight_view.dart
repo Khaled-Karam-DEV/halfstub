@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../data/cloud.dart';
 import '../data/desk.dart';
 import '../domain/box.dart';
 import '../domain/night.dart';
@@ -10,7 +11,8 @@ import 'words.dart';
 
 /// The whole roll at a glance, who let how many in, and what somebody has to look at.
 class TonightView extends StatelessWidget {
-  const TonightView({required this.desk, required this.onOpen, super.key});
+  const TonightView({required this.desk, required this.onOpen, this.server, super.key});
+  final CloudSync? server;
   final Desk desk;
   final ValueChanged<Ticket> onOpen;
 
@@ -69,6 +71,10 @@ class TonightView extends StatelessWidget {
             style: words(600),
           ),
         ],
+        if (server case final CloudSync server) ...[
+          const SizedBox(height: 12),
+          Text(_onServer(server), style: words(600)),
+        ],
         if (box.night.skipped > 0) ...[
           const SizedBox(height: 12),
           Text(
@@ -91,6 +97,15 @@ class TonightView extends StatelessWidget {
     );
   }
 }
+
+String _onServer(CloudSync s) => switch (s.state) {
+  CloudState.closed => 'This evening was closed on the server. This phone goes on without it.',
+  CloudState.away when s.waiting > 0 =>
+    'No internet. ${many(s.waiting, 'ticket')} will go to the server when it is back.',
+  CloudState.away => 'No internet. The door does not need it.',
+  CloudState.fine when s.waiting > 0 => 'Sending ${many(s.waiting, 'ticket')} to the server.',
+  CloudState.fine => 'The server has every torn ticket.',
+};
 
 class _ClashRow extends StatelessWidget {
   const _ClashRow(this.clash, this.night, this.onOpen);

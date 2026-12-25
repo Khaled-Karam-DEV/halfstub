@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../data/cloud.dart';
 import '../data/cupboard.dart';
 import '../data/open_door.dart';
 import 'demo_page.dart';
@@ -31,8 +32,9 @@ Route<T> up<T>(Widget page) => PageRouteBuilder<T>(
 
 /// The evenings on this phone, each as its ticket.
 class StartPage extends StatefulWidget {
-  const StartPage({required this.cupboard, super.key});
+  const StartPage({required this.cupboard, this.cloud, super.key});
   final Cupboard cupboard;
+  final Cloud? cloud;
   @override
   State<StartPage> createState() => _StartPageState();
 }
@@ -69,7 +71,7 @@ class _StartPageState extends State<StartPage> {
     if (_opening) return;
     _opening = true;
     try {
-      final door = await OpenDoor.open(k, widget.cupboard, link: !kIsWeb);
+      final door = await OpenDoor.open(k, widget.cupboard, link: !kIsWeb, cloud: widget.cloud);
       if (!mounted) return unawaited(door.close());
       await _go(RealDoorPage(door: door));
     } finally {
@@ -114,7 +116,7 @@ class _StartPageState extends State<StartPage> {
                           line: '${nightLine(k.night)}\n${doorName(k.door)}, ${many(k.night.tickets.length, 'ticket')}',
                           roll: k.night.roll,
                           onOpen: () => _open(k),
-                          onTickets: () => _go(TicketsPage(kept: k, cupboard: widget.cupboard)),
+                          onTickets: () => _go(TicketsPage(kept: k, cupboard: widget.cupboard, cloud: widget.cloud)),
                         ),
                       if (!widget.cupboard.remembers) ...[
                         const SizedBox(height: 16),
@@ -131,7 +133,10 @@ class _StartPageState extends State<StartPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      CardButton('New evening', onPressed: () => _go(NewEveningPage(cupboard: widget.cupboard))),
+                      CardButton(
+                        'New evening',
+                        onPressed: () => _go(NewEveningPage(cupboard: widget.cupboard, cloud: widget.cloud)),
+                      ),
                       if (!kIsWeb) ...[
                         const SizedBox(height: 8),
                         CardButton(
@@ -140,7 +145,7 @@ class _StartPageState extends State<StartPage> {
                           onPressed: () async {
                             final door = await Navigator.of(
                               context,
-                            ).push(up<OpenDoor>(JoinPage(cupboard: widget.cupboard)));
+                            ).push(up<OpenDoor>(JoinPage(cupboard: widget.cupboard, cloud: widget.cloud)));
                             if (door != null && mounted) await _go(RealDoorPage(door: door));
                           },
                         ),

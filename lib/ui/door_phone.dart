@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '../data/cloud.dart';
 import '../data/desk.dart';
 import '../domain/box.dart';
 import '../domain/glance.dart';
@@ -20,7 +21,15 @@ typedef Window = Widget Function(BuildContext context, ValueChanged<String> onRe
 
 /// One phone at one door. The screen is the ticket: whole while it waits, torn when somebody is in.
 class DoorPhone extends StatefulWidget {
-  const DoorPhone({required this.desk, required this.window, required this.doors, this.onLeave, super.key});
+  const DoorPhone({
+    required this.desk,
+    required this.window,
+    required this.doors,
+    this.onLeave,
+    this.server,
+    super.key,
+  });
+  final CloudSync? server;
   final Desk desk;
   final Window window;
 
@@ -99,7 +108,7 @@ class DoorPhoneState extends State<DoorPhone> {
       _answer != null || _opened != null ? next() : _go(0);
     },
     child: ListenableBuilder(
-      listenable: _desk,
+      listenable: Listenable.merge([_desk, widget.server]),
       builder: (context, _) {
         final alone = _desk.standing == Standing.alone;
         return Material(
@@ -156,7 +165,7 @@ class DoorPhoneState extends State<DoorPhone> {
             onLeave: widget.onLeave,
           ),
           1 => GuestsView(desk: _desk, onOpen: (t) => setState(() => _opened = t)),
-          2 => TonightView(desk: _desk, onOpen: (t) => setState(() => _opened = t)),
+          2 => TonightView(desk: _desk, server: widget.server, onOpen: (t) => setState(() => _opened = t)),
           _ => widget.doors(context),
         },
       ),

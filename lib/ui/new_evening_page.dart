@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/cloud.dart';
 import '../data/cupboard.dart';
 import '../data/desk.dart';
 import '../data/shelf.dart';
@@ -13,8 +14,9 @@ import 'tickets_page.dart';
 import 'words.dart';
 
 class NewEveningPage extends StatefulWidget {
-  const NewEveningPage({required this.cupboard, super.key});
+  const NewEveningPage({required this.cupboard, this.cloud, super.key});
   final Cupboard cupboard;
+  final Cloud? cloud;
   @override
   State<NewEveningPage> createState() => _NewEveningPageState();
 }
@@ -108,7 +110,9 @@ class _NewEveningPageState extends State<NewEveningPage> {
       return;
     }
     if (!mounted) return;
-    await Navigator.of(context).pushReplacement(up<void>(TicketsPage(kept: kept, cupboard: widget.cupboard)));
+    await Navigator.of(
+      context,
+    ).pushReplacement(up<void>(TicketsPage(kept: kept, cupboard: widget.cupboard, cloud: widget.cloud)));
   }
 
   @override
