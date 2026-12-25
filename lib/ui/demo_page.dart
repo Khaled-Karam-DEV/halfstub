@@ -322,7 +322,9 @@ class HeldTicket extends StatelessWidget {
               ),
             ),
           ),
-          Flexible(child: QrPicture(held.ticket.code, label: 'Code ${held.ticket.code}')),
+          Flexible(
+            child: Center(heightFactor: 1, child: QrPicture(held.ticket.code, label: 'Code ${held.ticket.code}')),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
             child: Row(
@@ -423,7 +425,7 @@ class _Outside extends StatelessWidget {
                     ? FittedBox(
                         child: SizedBox(width: 260, child: MediaQuery.withNoTextScaling(child: HeldTicket(hall.held))),
                       )
-                    : HeldTicket(hall.held),
+                    : ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: HeldTicket(hall.held)),
               ),
             ),
             const SizedBox(height: 10),
@@ -434,9 +436,13 @@ class _Outside extends StatelessWidget {
             ] else
               Row(
                 children: [
-                  Expanded(child: scan),
+                  // As wide as its word at least: on a narrow phone a third of the row broke it in two.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: MediaQuery.sizeOf(context).width * .24),
+                    child: scan,
+                  ),
                   const SizedBox(width: 8),
-                  Expanded(flex: 2, child: other),
+                  Expanded(child: other),
                 ],
               ),
           ],

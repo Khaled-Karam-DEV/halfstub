@@ -121,10 +121,8 @@ class GuestRow extends StatelessWidget {
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
-                  child: Text(
+                  child: Seat(
                     ticket.seat,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: type(17, width: 85, weight: 800, colour: tear == null ? Paints.white : Paints.ink),
                   ),
                 ),

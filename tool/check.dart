@@ -1,7 +1,7 @@
 // The same checks here and on GitHub:  dart run tool/check.dart [part ...]
-// Parts: format analyze guard test database browser web apk.
+// Parts: format analyze guard test database server browser web apk.
 // No part means format, analyze, guard, test and web. `database` needs Docker,
-// `browser` needs Chrome and its chromedriver.
+// `server` a local Supabase, `browser` needs Chrome and its chromedriver.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -41,6 +41,8 @@ Future<void> main(List<String> args) async {
       code = await database();
     } else if (part == 'browser') {
       code = await browser();
+    } else if (part == 'server') {
+      code = await server();
     } else {
       final command = parts[part];
       if (command == null) {
@@ -96,6 +98,24 @@ Future<int> browser() async {
   } finally {
     driver.kill();
   }
+}
+
+/// The app's own client against a whole Supabase that runs here: `npx supabase start` comes first.
+Future<int> server() async {
+  final p = await Process.run('npx', ['supabase', 'status', '-o', 'json'], runInShell: true);
+  final said = '${p.stdout}', from = said.indexOf('{');
+  if (p.exitCode != 0 || from < 0) {
+    stderr.writeln('Start it first: npx supabase start');
+    return 1;
+  }
+  final m = jsonDecode(said.substring(from, said.lastIndexOf('}') + 1)) as Map<String, Object?>;
+  return run(
+    ['flutter', 'test', '--tags=database', 'test/server'],
+    environment: {
+      'TEST_SUPABASE_URL': '${m['API_URL']}',
+      'TEST_SUPABASE_KEY': '${m['PUBLISHABLE_KEY'] ?? m['ANON_KEY']}', //
+    },
+  );
 }
 
 /// All migrations from zero on an empty Postgres, then the rules against it.

@@ -186,6 +186,18 @@ void _line(Canvas c, String s, Offset at, TextStyle style, double room, {bool ri
   p.dispose();
 }
 
+/// How a seat is printed, and how wide it gets. A long one is smaller, never cut.
+(TextStyle, double) seatType(String seat, double size, double room) {
+  TextStyle at(double s) => type(s, width: 80, weight: 850, height: 1);
+  final p = TextPainter(
+    text: TextSpan(text: seat, style: at(size)),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  final wide = p.width;
+  p.dispose();
+  return wide <= room ? (at(size), wide) : (at(size * room / wide), room);
+}
+
 void printTicket(Canvas c, Size s, double perf, Print p, double text) {
   final roll = rollColour(p.roll), room = s.width - Gap.card * 2, right = s.width - Gap.card;
   c.drawRRect(RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(3)), Paint()..color = roll);
@@ -202,15 +214,11 @@ void printTicket(Canvas c, Size s, double perf, Print p, double text) {
   }
   _word(c, p.word, Rect.fromLTWH(Gap.card, top, room, max(24, nameTop - 18 - top)), wordColour(roll));
 
-  final seat = type(56 * min(text, 1.2), width: 80, weight: 850, height: 1);
-  final seatWide = (TextPainter(
-    text: TextSpan(text: p.seat, style: seat),
-    textDirection: TextDirection.ltr,
-  )..layout()).width;
-  final nameRoom = room - min(seatWide, room * .4) - 16;
+  final (seat, seatWide) = seatType(p.seat, 56 * min(text, 1.2), room * .45);
+  final nameRoom = room - seatWide - 16;
   _line(c, p.guest, Offset(Gap.card, nameTop), type(31 * text, width: 90, weight: 750), nameRoom);
   _line(c, p.note, Offset(Gap.card, nameTop + 37 * text), type(16.5 * text, width: 75), nameRoom);
-  _line(c, p.seat, Offset(right, perf - 26 - 54 * min(text, 1.2)), seat, room * .4, right: true);
+  _line(c, p.seat, Offset(right, perf - 26 - seat.fontSize! * .96), seat, room * .45 + 1, right: true);
 
   final low = s.height - perf;
   _line(

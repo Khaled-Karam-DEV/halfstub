@@ -138,7 +138,12 @@ class DoorPhoneState extends State<DoorPhone> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (alone) Band(_aloneWords) else if (_farWords case final String words) Band(words),
-                  Expanded(child: _body(context)),
+                  Expanded(
+                    // On a wide window a door is still held like a card, not like a banner.
+                    child: Center(
+                      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 720), child: _body(context)),
+                    ),
+                  ),
                 ],
               ),
             ),
