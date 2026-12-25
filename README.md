@@ -8,6 +8,8 @@ A door app for small venues: hold up a ticket, the phone tears it, and the other
 
 ![Halfstub: the ticket app for small venue doors](media/cover.png)
 
+**[Try the demo in your browser](https://halfstub.vercel.app)**, no camera and no sign-up. The evening and its guests are invented, and nothing is kept.
+
 ## At a glance
 
 | | |
