@@ -75,10 +75,16 @@ void main() {
   testWidgets('with the keyboard open the code can be typed and sent', (t) async {
     await show(t, app(const DemoPage()), size: const Size(360, 740));
     await settle(t, 400);
+    await t.tap(find.byType(TextField).hitTestable());
+    await t.pump();
+    final camera = find.text('Scan', skipOffstage: false).evaluate().first;
     t.view.viewInsets = const FakeViewPadding(bottom: 600);
-    t.view.physicalSize = const Size(720, 1480 - 600);
     await settle(t, 200);
     await shot(t, 'keyboard');
+    // The keyboard lies over the page. The page itself does not get smaller.
+    expect(t.getRect(find.byType(TextField).hitTestable()).bottom, lessThan(740 - 300));
+    expect(t.testTextInput.isVisible, isTrue, reason: 'the page changes its shape, and the field must live on');
+    expect(camera.mounted, isTrue, reason: 'a camera that starts again takes seconds');
     await t.enterText(find.byType(TextField).hitTestable(), demoNight.tickets.first.code);
     await t.tap(find.text('Check').hitTestable());
     await settle(t);

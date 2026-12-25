@@ -115,12 +115,16 @@ class DoorPhoneState extends State<DoorPhone> {
         return Material(
           color: _answer is AlreadyIn ? Paints.dusk : Paints.ground,
           child: SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (alone) Band(_aloneWords),
-                Expanded(child: _body(context)),
-              ],
+            child: Padding(
+              // The keyboard lies over the page, and the field for the code is at the bottom.
+              padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (alone) Band(_aloneWords),
+                  Expanded(child: _body(context)),
+                ],
+              ),
             ),
           ),
         );
@@ -223,6 +227,9 @@ class _WaitingTicket extends StatefulWidget {
 
 class _WaitingTicketState extends State<_WaitingTicket> {
   final _code = TextEditingController();
+
+  /// The page changes its shape when the keyboard opens. With these the field keeps its focus and the camera goes on.
+  final _field = GlobalKey(), _eye = GlobalKey();
   @override
   void dispose() {
     _code.dispose();
@@ -281,6 +288,7 @@ class _WaitingTicketState extends State<_WaitingTicket> {
             ),
           );
           final window = Padding(
+            key: _eye,
             padding: const EdgeInsets.symmetric(horizontal: Gap.card),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(3),
@@ -288,6 +296,7 @@ class _WaitingTicketState extends State<_WaitingTicket> {
             ),
           );
           final rest = Padding(
+            key: _field,
             padding: const EdgeInsets.fromLTRB(Gap.card, 8, Gap.card, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -358,12 +367,12 @@ class _WaitingTicketState extends State<_WaitingTicket> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (!typing) ...[
-                            head,
-                            SizedBox(height: max(320, size.maxHeight * .7), child: window),
-                            const SizedBox(height: 16),
-                            const Holes(),
-                          ],
+                          if (!typing) head,
+                          Offstage(
+                            offstage: typing,
+                            child: SizedBox(height: max(320, size.maxHeight * .7), child: window),
+                          ),
+                          if (!typing) ...[const SizedBox(height: 16), const Holes()],
                           rest,
                         ],
                       ),
