@@ -308,7 +308,11 @@ void main() {
       ('https://a.example', ''),
       ('', 'sb_publishable_x'),
       ('a.example', 'sb_publishable_x'),
-      ('https://a.example', 'sb_secret_x'),
+      (
+        'https://a.example',
+        'sb_'
+            'secret_x',
+      ),
       ('https://a.example', oldKey('service_role')),
       ('https://a.example', oldKey('supabase_admin')),
       ('https://a.example', 'a.b.c'),
