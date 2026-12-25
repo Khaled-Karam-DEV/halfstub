@@ -24,6 +24,19 @@ SupabaseCloud phone() => SupabaseCloud(
   ),
 );
 
+/// Every function the app may call, with arguments it accepts.
+const functions = <String, Map<String, Object?>>{
+  'my_nights': {},
+  'open_night': {'night_id': 'x'},
+  'make_night': {'night': <String, Object?>{}, 'door_name': 'x'},
+  'new_door_code': {'night_id': 'x'},
+  'join_night': {'door_code': 'x', 'door_name': 'x'},
+  'put_tears': {'night_id': 'x', 'list': <Object?>[], 'sent': '2027-01-01T00:00:00Z'},
+  'news': {'night_id': 'x', 'tears_after': 0, 'clashes_after': 0},
+  'remove_night': {'night_id': 'x'},
+};
+final refused = throwsA(isA<PostgrestException>().having((e) => e.code, 'code', '42501'));
+
 void main() {
   test('two far doors, one ticket, the same moment: one is in, the other is a clash that both see', () async {
     final night = Night.read(aNight(30).json)!, maker = phone(), far = phone();
@@ -55,8 +68,8 @@ void main() {
     expect(await stranger.ask('open_night', {'night_id': night.id}), {'no': 'not_yours'});
     for (final table in ['nights', 'tickets', 'tears', 'doors', 'clashes']) {
       for (final c in [stranger.client, maker.client]) {
-        await expectLater(c.from(table).select(), throwsA(isA<PostgrestException>()), reason: table);
-        await expectLater(c.from(table).delete().neq('id', '0'), throwsA(isA<PostgrestException>()), reason: table);
+        await expectLater(c.from(table).select(), refused, reason: table);
+        await expectLater(c.from(table).delete().neq(table == 'nights' ? 'id' : 'night', '0'), refused, reason: table);
       }
     }
     await expectLater(removeNight(stranger, night.id), throwsA(isA<NotTheMaker>()));
@@ -64,8 +77,13 @@ void main() {
 
   test('without an account nothing can be called at all', () async {
     final c = phone().client;
-    for (final f in ['open_night', 'remove_night']) {
-      await expectLater(c.rpc<Object?>(f, params: {'night_id': 'x'}), throwsA(isA<PostgrestException>()), reason: f);
+    for (final MapEntry(key: f, value: args) in functions.entries) {
+      await expectLater(c.rpc<Object?>(f, params: args), refused, reason: f);
+    }
+    // The names and arguments are right: with an account each one gives an answer.
+    final p = phone();
+    for (final MapEntry(key: f, value: args) in functions.entries) {
+      await expectLater(p.ask(f, args), completes, reason: f);
     }
   });
 }

@@ -1,4 +1,4 @@
-package app.halfstub.halfstub
+package app.halfstub
 
 import android.os.Bundle
 import android.view.WindowManager

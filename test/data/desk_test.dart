@@ -27,8 +27,8 @@ Night night([int n = 10, String id = 'sat']) => Night(
   tickets: [for (var i = 0; i < n; i++) Ticket(id: '$id-$i', code: 'C$i', guest: 'Guest $i', seat: 'A$i')], //
 );
 Future<void> wait([int ms = 60]) => Future<void>.delayed(Duration(milliseconds: ms));
-Future<void> until(bool Function() ok, String what) async {
-  for (var i = 0; i < 300; i++) {
+Future<void> until(bool Function() ok, String what, {int seconds = 3}) async {
+  for (var i = 0; i < seconds * 100; i++) {
     if (ok()) return;
     await wait(10);
   }
@@ -96,11 +96,21 @@ class _Heard implements Line {
 class CountingShelf extends MemoryShelf {
   int times = 0;
   Duration each = Duration.zero;
+  final _busy = <Future<void>>{};
   @override
-  Future<void> writeAll(List<Message> lines) async {
+  Future<void> writeAll(List<Message> lines) {
     times++;
-    await Future<void>.delayed(each);
-    return super.writeAll(lines);
+    late final Future<void> done;
+    done = Future<void>.delayed(each).then((_) => super.writeAll(lines)).whenComplete(() => _busy.remove(done));
+    _busy.add(done);
+    return done;
+  }
+
+  @override
+  Future<void> idle() async {
+    while (_busy.isNotEmpty) {
+      await _busy.first.catchError((Object _) {});
+    }
   }
 }
 
@@ -182,6 +192,92 @@ void main() {
     await until(() => hall.box.doors.length == 1, 'so does the box');
     hall.deaf = false;
     await until(() => side.standing == Standing.joined, 'and it comes back');
+  });
+
+  test('the answer gets lost and the disk is full: the guest who paid still gets in here, once', () async {
+    final side = await hall.door('Side');
+    hall.deaf = true;
+    hall.doorShelves['Side']!.full = true;
+    expect(((await side.scan('C1')) as CouldNotSave).unsure, isTrue);
+    expect(((await side.scan('C2')) as CouldNotSave).unsure, isFalse, reason: 'alone: nobody was asked about this one');
+    expect(hall.box.box.count, 1, reason: 'the box did hear it');
+    expect(((await side.scan('C1')) as CouldNotSave).unsure, isTrue, reason: 'still');
+    hall.deaf = false;
+    hall.doorShelves['Side']!.full = false;
+    await until(() => side.standing == Standing.joined && side.box.count == 1, 'back');
+    expect(await side.scan('C1'), isA<LetIn>());
+    expect(await side.scan('C1'), isA<AlreadyIn>());
+    expect((hall.box.box.count, hall.box.box.clashes.length), (1, 0));
+  });
+
+  test('the same, and the door is still alone when it can save again: one tear, no clash', () async {
+    final side = await hall.door('Side');
+    hall.deaf = true;
+    hall.doorShelves['Side']!.full = true;
+    await side.scan('C1');
+    hall.doorShelves['Side']!.full = false;
+    expect(await side.scan('C1'), isA<LetIn>());
+    hall.deaf = false;
+    await until(() => side.standing == Standing.joined && side.unshared == 0, 'back');
+    expect((hall.box.box.count, hall.box.box.clashes.length), (1, 0));
+  });
+
+  test('the box comes back while an alone door writes: who was refused is no clash, also after a restart', () async {
+    final slow = CountingShelf();
+    hall.doorShelves['Side'] = slow;
+    final side = await hall.door('Side');
+    await hall.breakLines();
+    await hall.box.scan('C1');
+    hall.cut = false;
+    slow.each = const Duration(milliseconds: 60);
+    final answer = side.scan('C1');
+    side.callNow();
+    expect(await answer, isA<AlreadyIn>());
+    expect(side.unshared, 0);
+    await wait(200);
+    expect((hall.box.box.clashes.length, side.box.clashes.length), (0, 0));
+    final after = StubBox(night());
+    expect(Desk.restore(after, await slow.read()), isEmpty);
+    expect((after.count, after.clashes.length, after.tearOf('sat-1')?.door), (1, 0, 'Front'));
+  });
+
+  test('a tear that was being written when the box came back is told at once, not at the next return', () async {
+    final slow = CountingShelf();
+    hall.doorShelves['Side'] = slow;
+    final side = await hall.door('Side');
+    await hall.breakLines();
+    hall.cut = false;
+    slow.each = const Duration(milliseconds: 60);
+    final answer = side.scan('C1');
+    side.callNow();
+    expect(await answer, isA<LetIn>());
+    await until(() => hall.box.box.count == 1 && side.unshared == 0, 'the box has it');
+  });
+
+  test('somebody else was faster while the box did not answer: used, even when the disk is full', () async {
+    final shelf = MemoryShelf(), n = night();
+    late Line box;
+    final side = await DoorDesk.join(
+      dial: () async {
+        final (a, b) = MemoryLine.pair(delay: Duration.zero);
+        box = a;
+        a.incoming.listen((m) {
+          if (m['hello'] != null) a.send({'night': n.toJson(), 'tears': <Object?>[], 'clashes': <Object?>[]});
+          if (m['claim'] == null) return;
+          // It tells of the other door, and then nothing more.
+          a.send({'kept': Tear(id: 'other', ticket: 'sat-1', door: 'Back', at: DateTime.utc(2027)).toJson()});
+        });
+        return b;
+      },
+      door: 'Side',
+      phone: 'p',
+      times: quick,
+      shelf: (_) async => shelf,
+    );
+    shelf.full = true;
+    expect(((await side.scan('C1')) as AlreadyIn).first.door, 'Back');
+    side.dispose();
+    await box.close();
   });
 
   test('a full disk lets nobody in', () async {

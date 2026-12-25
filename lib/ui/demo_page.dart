@@ -344,7 +344,10 @@ class HeldTicket extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(held.ticket.seat, style: type(22, width: 85, weight: 850)),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 130),
+                  child: Seat(held.ticket.seat, style: type(22, width: 85, weight: 850)),
+                ),
               ],
             ),
           ),

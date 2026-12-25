@@ -77,6 +77,28 @@ void main() {
     }
   });
 
+  test('an evening that is closed and removed in the middle of a write does not come back', () async {
+    for (var i = 0; i < 20; i++) {
+      final c = FileCupboard(a);
+      await c.put(newKept(evening('sat', n: 40), 'Front'));
+      final open = await OpenDoor.open((await c.all()).single, c, link: false);
+      final writes = [for (var t = 0; t < 40; t++) open.desk.scan('C$t')];
+      await Future<void>.delayed(Duration(microseconds: 300 * i));
+      await open.close();
+      final file = a
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('tears.jsonl'))
+          .firstOrNull;
+      final size = file?.lengthSync();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      expect(file?.lengthSync(), size, reason: 'closed is closed');
+      await c.remove('sat');
+      await Future.wait(writes);
+      expect(a.listSync().whereType<Directory>(), isEmpty, reason: 'round $i');
+    }
+  });
+
   test('closed and opened again while a door is calling: one ticket, one entry', () async {
     final first = FileCupboard(a), second = FileCupboard(b);
     await first.put(newKept(evening('sat', n: 40), 'Front'));

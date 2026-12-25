@@ -169,11 +169,13 @@ class Seat extends StatelessWidget {
   final String seat;
   final TextStyle style;
   @override
-  Widget build(BuildContext context) => FittedBox(
-    fit: BoxFit.scaleDown,
-    alignment: Alignment.centerLeft,
-    child: Text(seat, maxLines: 1, style: style),
-  );
+  Widget build(BuildContext context) => seat.isEmpty
+      ? const SizedBox.shrink()
+      : FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(seat, maxLines: 1, style: style),
+        );
 }
 
 /// Lets in what the database lets in, and never half a letter. It waits while a word is still being put together.

@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "app.halfstub.halfstub"
+    namespace = "app.halfstub"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,7 +15,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.halfstub.halfstub"
+        applicationId = "app.halfstub"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

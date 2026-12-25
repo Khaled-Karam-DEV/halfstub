@@ -76,11 +76,15 @@ sealed class Desk extends ChangeNotifier {
   /// What the shelf holds, put back in the box. Returns the tears nobody else has.
   static Map<String, Tear> restore(StubBox box, List<Message> lines) {
     final mine = <String, Tear>{};
+    final untrue = {
+      for (final l in lines)
+        if (l['void'] case final String id) id,
+    };
     for (final l in lines) {
       switch (l) {
         case {'tear': final Object j, 'shared': final bool shared}:
           final t = Tear.read(j);
-          if (t == null) continue;
+          if (t == null || untrue.contains(t.id)) continue;
           box.put(t);
           if (!shared) mine[t.id] = t;
         case {'kept': final Object j}:
@@ -567,6 +571,10 @@ class DoorDesk extends Desk {
 
   Future<void> _own = Future.value();
 
+  /// Ticket and tear: the box was asked, its answer got lost, and this phone could not save either. The box may have
+  /// torn the ticket for this very guest, so the next try asks with the same tear.
+  final _unanswered = <String, String>{};
+
   @override
   Future<Answer> scan(String code) {
     // One guest after another at this door too.
@@ -591,15 +599,23 @@ class DoorDesk extends Desk {
     if (_gone) return const CouldNotSave();
     final said = box.check(code);
     if (said is NoSuchTicket) return _about(said);
+    if (said case AlreadyIn(:final ticket, :final first)) {
+      return _unanswered.remove(ticket.id) == first.id ? LetIn(ticket, first) : said;
+    }
     if (said != null) return said;
-    final ticket = box.night.withCode(code)!, tear = _tear(ticket), line = _line;
+    final ticket = box.night.withCode(code)!, tear = _tear(ticket, id: _unanswered[ticket.id]), line = _line;
     if (_welcome && line != null) {
       final asked = _asked[tear.id] = Completer<Message>();
+      _unanswered[ticket.id] = tear.id;
       line.send({'claim': tear.toJson()});
       final m = await asked.future.timeout(_times.answer, onTimeout: () => const {});
       _asked.remove(tear.id);
-      if (m['full'] == true) return const CouldNotSave();
+      if (m['full'] == true) {
+        _unanswered.remove(ticket.id);
+        return const CouldNotSave();
+      }
       if (Tear.read(m['kept']) case final Tear kept when kept.ticket == ticket.id) {
+        _unanswered.remove(ticket.id);
         _learn(kept);
         _changed();
         return _answer(ticket, tear.id);
@@ -607,18 +623,28 @@ class DoorDesk extends Desk {
       // No answer is not a no. The same tear goes on alone, so it counts once if the box did hear it.
       await _drop(line);
       final heard = box.tearOf(ticket.id);
-      if (heard != null) return _answer(ticket, tear.id);
+      if (heard != null) {
+        _unanswered.remove(ticket.id);
+        return _answer(ticket, tear.id);
+      }
     }
     if (_gone) return const CouldNotSave();
     final alone = _tear(ticket, alone: true, id: tear.id);
     try {
       await _shelf.write({'tear': alone.toJson(), 'shared': false});
     } on CantSave {
-      return const CouldNotSave();
+      return CouldNotSave(unsure: _unanswered.containsKey(ticket.id));
+    }
+    _unanswered.remove(ticket.id);
+    // The box came back while this was being written, and somebody else is in with this ticket. This guest is refused,
+    // so what was written is not true.
+    if (box.tearOf(ticket.id) case final Tear first when first.id != alone.id) {
+      _note({'void': alone.id});
+      return AlreadyIn(ticket, first);
     }
     box.put(alone);
     _unshared[alone.id] = alone;
-    // The box came back while this was being written.
+    // Or it came back and does not know of this one.
     if (_welcome) _sendLate();
     _changed();
     return _answer(ticket, alone.id);

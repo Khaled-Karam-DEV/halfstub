@@ -16,6 +16,7 @@ import 'package:halfstub/ui/door_phone.dart';
 import 'package:halfstub/ui/join_page.dart';
 import 'package:halfstub/ui/look.dart';
 import 'package:halfstub/ui/new_evening_page.dart';
+import 'package:halfstub/ui/parts.dart';
 import 'package:halfstub/ui/start_page.dart';
 import 'package:halfstub/ui/ticket_card.dart';
 import 'package:halfstub/ui/tickets_page.dart';
@@ -170,6 +171,26 @@ void main() {
     }
     expect(desk.box.count, names.length);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a very long seat is whole on the ticket to hand out as well', (t) async {
+    final n = demoNight, was = n.tickets.first;
+    await show(
+      t,
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 220,
+            child: HeldTicket((
+              night: n,
+              ticket: Ticket(id: was.id, code: was.code, guest: was.guest, seat: 'WWWWWWWWWWWW'),
+            )),
+          ),
+        ),
+      ),
+    );
+    expect(t.takeException(), isNull);
+    expect(t.getRect(find.byType(Seat)).right, lessThanOrEqualTo(t.getRect(find.byType(HeldTicket)).right));
   });
 
   testWidgets('another address while the app is open changes nothing', (t) async {

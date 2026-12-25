@@ -2,19 +2,19 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halfstub/data/desk.dart';
-import 'package:halfstub/data/shelf.dart';
 import 'package:halfstub/domain/box.dart';
 import 'package:halfstub/domain/night.dart';
 import 'package:halfstub/link/line.dart';
 
-import 'desk_test.dart' show night, quick, until, wait;
+import 'desk_test.dart' show CountingShelf, night, quick, until, wait;
 
 /// One evening in which everything goes wrong in turn. The seed makes it the same evening each time it is run.
 Future<String> longNight(int seed) async {
   const n = 120, names = ['Side', 'Back', 'Stage'];
   final r = Random(seed),
       shelves = {
-        for (final d in ['Front', ...names]) d: MemoryShelf(),
+        // A real disk takes a moment, and that is when things happen.
+        for (final d in ['Front', ...names]) d: CountingShelf()..each = const Duration(milliseconds: 4),
       };
   final lines = <Line>[], desks = <String, Desk>{}, let = <String, List<Tear>>{}, asked = <Future<void>>[];
   var cut = false, stop = false;
@@ -44,6 +44,8 @@ Future<String> longNight(int seed) async {
 
   Future<void> off(String d) async {
     desks.remove(d)?.dispose();
+    // As the app does: it opens an evening again only after the last write.
+    await shelves[d]!.idle();
     if (d == 'Front') await hangUp();
   }
 
@@ -105,7 +107,7 @@ Future<String> longNight(int seed) async {
         box.tears.every((t) => d.box.tearOf(t.ticket)?.id == t.id);
   }
 
-  await until(() => desks.values.every(same), 'seed $seed: every phone tells the same story');
+  await until(() => desks.values.every(same), 'seed $seed: every phone tells the same story', seconds: 15);
   final box = desks['Front']!.box, written = {for (final t in box.tears) t.id, for (final c in box.clashes) c.extra.id};
   for (final MapEntry(:key, :value) in let.entries) {
     expect(
@@ -119,6 +121,14 @@ Future<String> longNight(int seed) async {
       reason: 'seed $seed, $key: let in twice by the box',
     );
   }
+  // And the other way round: a clash says that two guests came in, so a door must have let the second one in.
+  for (final c in box.clashes.where((c) => c.extra.alone)) {
+    expect(
+      let[c.extra.ticket]?.map((t) => t.id) ?? const <String>[],
+      contains(c.extra.id),
+      reason: 'seed $seed: a clash about somebody who never got in',
+    );
+  }
   // After all phones are switched off and on again, the story is still the same.
   final before = (box.count, box.clashes.length);
   for (final d in [...names, 'Front']) {
@@ -127,7 +137,11 @@ Future<String> longNight(int seed) async {
   for (final d in ['Front', ...names]) {
     await on(d);
   }
-  await until(() => desks.values.every(same), 'seed $seed: the same after switching everything off and on');
+  await until(
+    () => desks.values.every(same),
+    'seed $seed: the same after switching everything off and on',
+    seconds: 15,
+  );
   expect((desks['Front']!.box.count, desks['Front']!.box.clashes.length), before);
   for (final d in [...names, 'Front']) {
     await off(d);
