@@ -1,5 +1,5 @@
 name: halfstub
-description: "A door app for small venues. A ticket gets in once, even with two doors and no internet."
+description: "A door app for small venues. A torn ticket is known at every connected door."
 publish_to: none
 version: 0.1.0+1
 
