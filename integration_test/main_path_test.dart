@@ -9,13 +9,17 @@ import 'package:integration_test/integration_test.dart';
 
 /// The demo in a real browser. A browser draws with another engine than the unit tests.
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized(), clock = Stopwatch()..start();
+  final notes = <String>[];
+  binding.reportData = {'notes': notes};
 
   Future<void> until(WidgetTester t, Finder f) async {
     final end = DateTime.now().add(const Duration(seconds: 40));
     while (f.evaluate().isEmpty && DateTime.now().isBefore(end)) {
       await t.pump(const Duration(milliseconds: 50));
     }
+    final words = [for (final e in find.byType(Text).hitTestable().evaluate()) (e.widget as Text).data];
+    notes.add('${clock.elapsedMilliseconds} ms: $f, $words');
     expect(f, findsWidgets);
   }
 
