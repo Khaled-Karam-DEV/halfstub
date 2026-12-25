@@ -23,6 +23,7 @@ import 'package:halfstub/ui/look.dart';
 import 'package:halfstub/ui/new_evening_page.dart';
 import 'package:halfstub/ui/tear_painter.dart';
 import 'package:halfstub/ui/ticket_card.dart';
+import 'package:halfstub/ui/words.dart';
 
 import '../test/ui/kit.dart';
 
@@ -304,7 +305,12 @@ void main() {
         roll: roll,
         tickets: demoOther.tickets,
       );
-      final desk = await KeeperDesk.open(night: night, door: 'Front', shelf: MemoryShelf());
+      final desk = await KeeperDesk.open(
+        night: night,
+        door: 'Front',
+        shelf: MemoryShelf(),
+        now: () => DateTime(2027, 1, 15, 19, 41),
+      );
       _afterwards.add(desk.dispose);
       final held = (night: night, ticket: night.tickets[roll.length * 7]);
       await _phone(t, desk, held);
@@ -362,31 +368,16 @@ class _Rip extends CustomPainter {
   static const marks = {'rip': 42, 'off': 176, 'fall': 186, 'gone': 246};
   static const _size = Size(300, 470);
 
+  static const _at = (41 * 37 + 5) % 118;
+  static final _print = printOf(demoNight, demoNight.tickets[_at], word: 'IN', note: 'Front door, 7.12', stub: 'Front');
+
   static final _halves = TicketHalves(
     size: _size,
     perf: 318,
     core: Paints.core,
     seed: 7,
     scale: 4,
-    face: (c, s, perf) => printTicket(
-      c,
-      s,
-      perf,
-      const Print(
-        word: 'IN',
-        title: 'The Lighthouse Keepers',
-        when: 'Saturday 16 January, 7.30',
-        guest: 'Magnus Mistry',
-        note: 'Front door, 7.12',
-        seat: 'H2',
-        stub: 'Front door',
-        stubNote: 'The door keeps this half',
-        number: 'No. 42',
-        roll: 'red',
-        seed: 7,
-      ),
-      1,
-    ),
+    face: (c, s, perf) => printTicket(c, s, perf, _print, 1),
   );
 
   @override

@@ -1,6 +1,6 @@
 # Halfstub
 
-A door app for small venues. Each ticket is torn once, and every connected door knows it.
+A door app for small venues. Connected doors tear each ticket once. A door that is cut off goes on, and compares later.
 
 [![The film: a ticket is torn on the screen of a phone](media/preview.webp)](https://github.com/Khaled-Karam-DEV/halfstub/raw/main/media/halfstub.mp4)
 
