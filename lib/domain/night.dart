@@ -2,7 +2,7 @@
 library;
 
 abstract final class Limits {
-  static const tickets = 2000, name = 80, seat = 12, title = 60, venue = 60, door = 20, doors = 8, code = 16;
+  static const tickets = 2000, name = 80, seat = 12, title = 60, venue = 60, door = 20, doors = 8, code = 16, id = 40;
 }
 
 /// Letters that can't be mistaken for each other when somebody reads them aloud.
@@ -31,6 +31,7 @@ class Ticket {
   static Ticket? read(Object? j) => switch (j) {
     {'id': final String id, 'code': final String code, 'guest': final String guest, 'seat': final String seat}
         when id.isNotEmpty &&
+            id.length <= Limits.id &&
             tidyCode(code).isNotEmpty &&
             code.length <= Limits.code &&
             guest.length <= Limits.name &&
@@ -96,6 +97,7 @@ class Night {
           'tickets': final List<Object?> list,
         }
         when id.isNotEmpty &&
+            id.length <= Limits.id &&
             title.length <= Limits.title &&
             venue.length <= Limits.venue &&
             list.length <= Limits.tickets) {

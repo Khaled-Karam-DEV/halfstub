@@ -362,6 +362,12 @@ class DoorDesk extends Desk {
     _changed();
   }
 
+  /// Does not wait for the next try.
+  void callNow() {
+    _again?.cancel();
+    unawaited(_call());
+  }
+
   Future<void> _call() async {
     if (_gone || _line != null || refused != null) return;
     final dial = _dial;
