@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -142,6 +143,42 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(got.length, 2);
     replay.destroy();
+    await sub.cancel();
+    await spy.close();
+  });
+
+  test('within one talk too: the same words never look the same, and a repeated message ends the line', () async {
+    final said = <int>[];
+    late Socket toBox;
+    final spy = await ServerSocket.bind(here, 0);
+    spy.listen((s) async {
+      toBox = await Socket.connect(here, server.port);
+      s.listen(
+        (d) {
+          said.addAll(d);
+          toBox.add(d);
+        },
+        onDone: toBox.destroy,
+        onError: (Object _) {},
+      );
+      toBox.listen(s.add, onDone: s.destroy, onError: (Object _) {});
+    });
+    final got = <Message>[], over = Completer<void>();
+    final sub = lines.stream.listen((l) => l.incoming.listen(got.add, onDone: over.complete));
+    final door = await callBox(Invite(addresses: ['127.0.0.1'], port: spy.port, key: key));
+    const words = {'claim': 'same words'};
+    door
+      ..send(words)
+      ..send(words);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(got, [words, words]);
+    // Four bytes for the size, the words, and sixteen that prove them.
+    final one = 4 + jsonEncode(words).length + 16, last = said.sublist(said.length - one);
+    expect(last.sublist(4), isNot(said.sublist(said.length - 2 * one + 4, said.length - one)));
+    toBox.add(last);
+    await over.future.timeout(const Duration(seconds: 2));
+    expect(got.length, 2, reason: 'played again, it is not heard');
+    await door.close();
     await sub.cancel();
     await spy.close();
   });

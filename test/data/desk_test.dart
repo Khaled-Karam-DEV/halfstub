@@ -386,6 +386,18 @@ void main() {
     await until(() => side.standing == Standing.joined, 'the same phone may');
   });
 
+  test('a phone that says nothing any more is let go, so that its place and its name are free', () async {
+    final line = await hall.dial();
+    line.send({'hello': 'Ghost', 'phone': 'g'});
+    await until(() => hall.box.doors.contains('Ghost'), 'it came');
+    for (var i = 0; i < 6; i++) {
+      await wait(100);
+      line.send({'ping': i});
+    }
+    expect(hall.box.doors, contains('Ghost'), reason: 'it is still talking');
+    await until(() => !hall.box.doors.contains('Ghost'), 'it is gone');
+  });
+
   test('strange messages change nothing', () async {
     final line = await hall.dial();
     for (final m in <Message>[
@@ -407,7 +419,9 @@ void main() {
         'sent': '2027-01-16T19:30:00Z',
       },
       {'ping': 'x'},
-      {'claim': Tear(id: 'x', ticket: 'nobody', door: 'S', at: DateTime.utc(2027)).toJson()}, //
+      {'claim': Tear(id: 'x', ticket: 'nobody', door: 'S', at: DateTime.utc(2027)).toJson()},
+      // It was torn without asking, so it is told as a late one, and never asked for.
+      {'claim': Tear(id: 'y', ticket: 'sat-1', door: 'S', at: DateTime.utc(2027), alone: true).toJson()},
     ]) {
       rude.send(m);
     }

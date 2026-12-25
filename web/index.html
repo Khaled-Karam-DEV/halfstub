@@ -1,46 +1,35 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
-
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="A door app for small venues. A ticket gets in once, even with two doors and no internet.">
+  <meta name="theme-color" content="#14183a">
+  <title>Halfstub</title>
 
-  <!-- iOS meta tags & icons -->
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="halfstub">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Halfstub: one ticket, one entry, two doors">
+  <meta property="og:description" content="A door app for small venues. Try it with an invented evening, no sign-up.">
+
+  <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>halfstub</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    body { margin: 0; background: #14183a; }
+    #opening { position: fixed; inset: 0; margin: 0; display: grid; place-items: center; color: #c9d4ff; font: 600 18px sans-serif; }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <p id="opening" role="status">Opening the doors</p>
+  <noscript>Halfstub needs JavaScript.</noscript>
+  <script>
+    addEventListener('flutter-first-frame', () => document.getElementById('opening')?.remove());
+    // Nothing came after a minute: say so, instead of a page that waits for ever.
+    setTimeout(() => {
+      const o = document.getElementById('opening');
+      if (o) o.textContent = 'This takes long. Check the connection and load the page again.';
+    }, 60000);
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

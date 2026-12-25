@@ -22,7 +22,7 @@ const parts = {
   'analyze': ['flutter', 'analyze', '--fatal-infos'],
   'test': ['flutter', 'test', '--exclude-tags=database'],
   'web': ['flutter', 'build', 'web', '--release', '--no-web-resources-cdn'],
-  'apk': ['flutter', 'build', 'apk', '--debug'],
+  'apk': ['flutter', 'build', 'apk', '--release'],
 };
 
 const folders = ['integration_test', 'test_driver', 'film'];
