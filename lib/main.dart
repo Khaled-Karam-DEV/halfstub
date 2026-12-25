@@ -18,6 +18,15 @@ Future<void> main() async {
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(['Anybody'], await rootBundle.loadString('assets/fonts/OFL.txt'));
   });
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Color(0x00000000),
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+      systemNavigationBarColor: Paints.ground,
+      systemNavigationBarIconBrightness: Brightness.light,
+    ),
+  );
   final Cloud? cloud;
   try {
     final set = serverSettings(_url, _key);

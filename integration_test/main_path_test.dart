@@ -13,6 +13,10 @@ void main() {
   final notes = <String>[];
   binding.reportData = {'notes': notes};
 
+  // The finder for spoken words needs a debug build, so this looks at what the widget says.
+  Finder says(String start) =>
+      find.byWidgetPredicate((w) => w is Semantics && (w.properties.label ?? '').startsWith(start));
+
   Future<void> until(WidgetTester t, Finder f) async {
     final end = DateTime.now().add(const Duration(seconds: 40));
     while (f.evaluate().isEmpty && DateTime.now().isBefore(end)) {
@@ -51,11 +55,11 @@ void main() {
     await t.pumpWidget(Halfstub(cupboard: MemoryCupboard(), demoFirst: true));
     await until(t, find.text('Scan').hitTestable());
     await t.tap(find.text('Scan').hitTestable());
-    await until(t, find.bySemanticsLabel(RegExp('^In. ')));
+    await until(t, says('In. '));
     await t.tap(find.text('Side door').hitTestable());
     await until(t, find.text('Scan').hitTestable());
     await t.tap(find.text('Scan').hitTestable());
-    await until(t, find.bySemanticsLabel(RegExp('^Used. ')));
+    await until(t, says('Used. '));
     expect(t.takeException(), isNull);
   });
 }
