@@ -63,7 +63,7 @@ One migration in `supabase/migrations`. The app can't read or write a table. It 
 - One row for each torn ticket, so a second one can't be written. It is kept as "let in twice" instead.
 - A tear is never changed. Only removing the whole evening takes it away.
 - Every tear has an id made on the phone. Sent twice, it is there once.
-- Door codes are stored as hashes. Ten wrong ones, and that phone waits an hour.
+- Door codes are stored as hashes. After ten wrong ones, that account waits up to an hour.
 - Only the phone that made an evening can remove it or make a new door code. A new code cuts off everybody who used the old one.
 
 ## Tests
@@ -81,6 +81,7 @@ All of them except `server` run on GitHub too. `film/shoot.dart` films the real 
 ## Good to know
 
 - **Two doors that can't hear each other can let the same ticket in.** The app does not prevent that, it tells you afterwards. Nobody can prevent it without a connection.
+- **Doors joined through the server do not ask first.** They hear of a torn ticket some seconds later, so two of them can let the same ticket in, even with internet. Doors on one Wi-Fi do ask first.
 - **It was never tested on real phones.** It ran on an Android emulator, in Chrome and in tests. Two phones on one Wi-Fi, and a real camera in a dark hall, were not tried.
 - Many guest networks keep phones apart. Then use a hotspot.
 - No iPhone version was built or tested.
