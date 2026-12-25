@@ -17,6 +17,7 @@ import 'package:halfstub/link/secret_line.dart';
 import 'package:halfstub/main.dart';
 import 'package:halfstub/ui/camera_window.dart';
 import 'package:halfstub/ui/door_phone.dart';
+import 'package:halfstub/ui/guests_view.dart';
 import 'package:halfstub/ui/join_page.dart';
 import 'package:halfstub/ui/new_evening_page.dart';
 import 'package:halfstub/ui/real_door_page.dart';
@@ -48,6 +49,18 @@ class FullCupboard extends MemoryCupboard {
   bool full = true;
   @override
   Future<void> put(Kept k) => full ? throw const CantSave() : super.put(k);
+}
+
+class _Muted implements Line {
+  _Muted(this._line, this._muted);
+  final Line _line;
+  final bool Function() _muted;
+  @override
+  Stream<Message> get incoming => _line.incoming.where((_) => !_muted());
+  @override
+  void send(Message m) => _line.send(m);
+  @override
+  Future<void> close() => _line.close();
 }
 
 void main() {
@@ -342,6 +355,60 @@ void main() {
     sideShelf.full = true;
     await check(side, 4);
     expect(find.textContaining('or use another phone'), findsOneWidget);
+    await settle(t, 5000);
+    side.dispose();
+    box.dispose();
+    await settle(t, 100);
+  });
+
+  testWidgets('a guest found by name, whose answer got lost, can still be let in here', (t) async {
+    final sideShelf = MemoryShelf(), guest = demoNight.tickets[1];
+    final box = await KeeperDesk.open(night: demoNight, door: 'Far', shelf: MemoryShelf());
+    var deaf = false;
+    late DoorDesk side;
+    unawaited(
+      DoorDesk.join(
+        dial: () async {
+          if (deaf) throw const LineLost();
+          final (a, b) = MemoryLine.pair(delay: Duration.zero);
+          box.attach(a);
+          return _Muted(b, () => deaf);
+        },
+        door: 'Side',
+        phone: 'p',
+        shelf: (_) async => sideShelf,
+      ).then((d) => side = d),
+    );
+    await settle(t, 200);
+    await show(
+      t,
+      MaterialApp(
+        home: DoorPhone(desk: side, doors: (_) => const SizedBox(), window: (_, _) => const SizedBox()),
+      ),
+    );
+    Future<void> open() async {
+      await t.tap(find.text('Guests'));
+      await settle(t);
+      await t.enterText(find.byType(TextField), guest.guest);
+      await settle(t);
+      await t.tap(find.byType(GuestRow).first);
+      await settle(t);
+    }
+
+    await open();
+    deaf = sideShelf.full = true;
+    await t.tap(find.text('Tear this ticket'));
+    await settle(t, 4000);
+    expect(find.textContaining('scan it on this phone again'), findsOneWidget);
+    deaf = sideShelf.full = false;
+    await settle(t, 9000);
+    expect((side.standing, side.box.tearOf(guest.id) != null), (Standing.joined, true));
+    await t.tap(find.text('Next guest'));
+    await settle(t);
+    await open();
+    await t.tap(find.text('Tear this ticket'));
+    await settle(t);
+    expect(find.text('The box has it'), findsOneWidget);
     await settle(t, 5000);
     side.dispose();
     box.dispose();

@@ -58,6 +58,9 @@ sealed class Desk extends ChangeNotifier {
   /// The doors that can hear each other now, this one too.
   List<String> get doors;
 
+  /// The box has torn this ticket for a guest at this door, but its answer got lost and the guest still waits.
+  bool owes(Ticket t) => false;
+
   /// A guest holds up a ticket.
   Future<Answer> scan(String code);
 
@@ -574,6 +577,8 @@ class DoorDesk extends Desk {
   /// Ticket and tear: the box was asked, its answer got lost, and this phone could not save either. The box may have
   /// torn the ticket for this very guest, so the next try asks with the same tear.
   final _unanswered = <String, String>{};
+  @override
+  bool owes(Ticket t) => _unanswered.containsKey(t.id) && _unanswered[t.id] == box.tearOf(t.id)?.id;
 
   @override
   Future<Answer> scan(String code) {

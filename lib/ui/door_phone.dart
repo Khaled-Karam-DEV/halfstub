@@ -212,7 +212,9 @@ class DoorPhoneState extends State<DoorPhone> {
   /// Found by name. Opening is not tearing: that needs a second, separate touch.
   Widget _opened_(Ticket t) {
     final night = _desk.box.night, said = _desk.box.check(t.code);
-    if (said != null) return _AnswerView(said, desk: _desk, server: widget.server, onNext: next, next: 'Back');
+    if (said != null && !_desk.owes(t)) {
+      return _AnswerView(said, desk: _desk, server: widget.server, onNext: next, next: 'Back');
+    }
     return Padding(
       padding: const EdgeInsets.all(Gap.page),
       child: Column(

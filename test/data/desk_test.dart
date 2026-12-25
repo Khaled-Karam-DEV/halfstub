@@ -126,6 +126,29 @@ class _Deaf implements Line {
   Future<void> close() => _line.close();
 }
 
+/// Joins while the box can still be heard, and hears nothing from the next moment on, not even who came in before.
+Future<DoorDesk> _joinedButDeaf(Hall hall) async {
+  var first = true;
+  return DoorDesk.join(
+    dial: () async {
+      final (a, b) = MemoryLine.pair(delay: Duration.zero);
+      if (!first) {
+        hall.box.attach(a);
+        return _Deaf(b, () => hall.deaf);
+      }
+      first = false;
+      a.incoming.listen((m) {
+        if (m['hello'] != null) a.send({'night': night().toJson(), 'tears': <Object?>[], 'clashes': <Object?>[]});
+      });
+      return b;
+    },
+    door: 'Late',
+    phone: 'phone Late',
+    times: quick,
+    shelf: (_) async => hall.doorShelves['Late'] ??= MemoryShelf(),
+  );
+}
+
 void main() {
   late Hall hall;
   setUp(() => (hall = Hall()).start());
@@ -205,9 +228,58 @@ void main() {
     hall.deaf = false;
     hall.doorShelves['Side']!.full = false;
     await until(() => side.standing == Standing.joined && side.box.count == 1, 'back');
+    final ticket = night().tickets[1];
+    expect(side.owes(ticket), isTrue, reason: 'so the list of guests offers it again as well');
     expect(await side.scan('C1'), isA<LetIn>());
+    expect(side.owes(ticket), isFalse);
     expect(await side.scan('C1'), isA<AlreadyIn>());
     expect((hall.box.box.count, hall.box.box.clashes.length), (1, 0));
+  });
+
+  test('an unsure no is not a yes for somebody else: another door let the ticket in meanwhile', () async {
+    final side = await hall.door('Side');
+    await hall.breakLines();
+    await hall.box.scan('C1');
+    hall
+      ..cut = false
+      ..deaf = true;
+    // It believes that it has joined, and does not know of the entry.
+    final fresh = await _joinedButDeaf(hall);
+    hall.doorShelves['Late']!.full = true;
+    expect(((await fresh.scan('C1')) as CouldNotSave).unsure, isTrue);
+    hall.deaf = false;
+    hall.doorShelves['Late']!.full = false;
+    await until(() => fresh.standing == Standing.joined && fresh.box.count == 1, 'back');
+    expect(fresh.owes(night().tickets[1]), isFalse);
+    expect(((await fresh.scan('C1')) as AlreadyIn).first.door, 'Front');
+    side.dispose();
+  });
+
+  test('heard of its own tear while the line dropped: in, and only once', () async {
+    final n = night();
+    late Line box;
+    var calls = 0;
+    final side = await DoorDesk.join(
+      dial: () async {
+        if (calls++ > 0) throw const LineLost();
+        final (a, b) = MemoryLine.pair(delay: Duration.zero);
+        box = a;
+        a.incoming.listen((m) {
+          if (m['hello'] != null) a.send({'night': n.toJson(), 'tears': <Object?>[], 'clashes': <Object?>[]});
+          // The news of the tear comes, the answer itself does not.
+          if (m['claim'] != null) a.send({'kept': m['claim']});
+        });
+        return b;
+      },
+      door: 'Side',
+      phone: 'p',
+      times: quick,
+      shelf: (_) async => MemoryShelf(),
+    );
+    expect(await side.scan('C1'), isA<LetIn>());
+    expect(await side.scan('C1'), isA<AlreadyIn>());
+    side.dispose();
+    await box.close();
   });
 
   test('the same, and the door is still alone when it can save again: one tear, no clash', () async {
