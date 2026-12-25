@@ -132,15 +132,19 @@ class _QrPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = Paints.white);
-    final n = _image.moduleCount, step = size.shortestSide / (n + 8), dot = Paint()..color = Paints.ink;
+    final n = _image.moduleCount, step = size.shortestSide / (n + 8), dots = Path();
     for (var y = 0; y < n; y++) {
       for (var x = 0; x < n; x++) {
-        // A hair larger than its place, so that no pale lines show between them.
-        if (_image.isDark(y, x)) {
-          canvas.drawRect(Rect.fromLTWH((x + 4) * step, (y + 4) * step, step + .4, step + .4), dot);
-        }
+        if (_image.isDark(y, x)) dots.addRect(Rect.fromLTWH((x + 4) * step, (y + 4) * step, step, step));
       }
     }
+    // Hard edges: soft ones leave pale lines between the squares.
+    canvas.drawPath(
+      dots,
+      Paint()
+        ..color = Paints.ink
+        ..isAntiAlias = false,
+    );
   }
 
   @override
