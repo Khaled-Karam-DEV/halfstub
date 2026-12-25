@@ -110,3 +110,8 @@ class StubBox {
   /// A ticket of tonight, and a tear that was not used for another ticket before.
   bool _fits(Tear t) => night.withId(t.ticket) != null && (_ticketOf[t.id] ?? t.ticket) == t.ticket;
 }
+
+/// The phone could not save, so nobody was let in.
+class CouldNotSave extends Answer {
+  const CouldNotSave();
+}

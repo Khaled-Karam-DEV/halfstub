@@ -8,7 +8,7 @@ abstract final class Limits {
 /// Letters that can't be mistaken for each other when somebody reads them aloud.
 const codeLetters = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 
-final _time = RegExp(r'^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(\.\d{1,9})?(Z|[+-]\d\d(:?\d\d)?)$');
+final _time = RegExp(r'^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(\.\d{1,9})?(Z|[+-](0\d|1[0-4])(:?[0-5]\d)?)$');
 
 /// A moment that exists, with its zone, as UTC. Dart alone would turn 2027-13-45 into some day in 2028.
 DateTime? readTime(String s) {
@@ -108,7 +108,13 @@ class Night {
         startsAt: start,
         roll: roll,
         tickets: tickets,
-        skipped: list.length - tickets.length + (j['skipped'] is int ? j['skipped']! as int : 0),
+        skipped:
+            list.length -
+            tickets.length +
+            switch (j['skipped']) {
+              final int n when n >= 0 && n <= Limits.tickets => n,
+              _ => 0,
+            },
       );
     }
     return null;
