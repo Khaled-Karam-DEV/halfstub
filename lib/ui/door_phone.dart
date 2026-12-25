@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -242,119 +243,131 @@ class _WaitingTicketState extends State<_WaitingTicket> {
       padding: const EdgeInsets.fromLTRB(Gap.page, Gap.page, Gap.page, 4),
       child: LayoutBuilder(
         builder: (context, size) {
-          // With the keyboard open, or very large letters, the window gives way and the typing stays.
           final text = MediaQuery.textScalerOf(context).scale(16) / 16, tight = size.maxHeight < 330 + 130 * text;
+          final typing = View.of(context).viewInsets.bottom > 0;
+          final head = Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.card, 14, 8, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        night.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(22, width: 75, weight: 700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${doorName(widget.desk.door)}, ${day(night.startsAt)}, ${clock(night.startsAt)}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(14.5, width: 75, weight: 550),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.onLeave != null)
+                  IconButton(
+                    tooltip: 'All evenings',
+                    onPressed: widget.onLeave,
+                    color: Paints.ink,
+                    icon: const Icon(Icons.close, size: 24),
+                  ),
+              ],
+            ),
+          );
+          final window = Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.card),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: ColoredBox(color: Paints.dusk, child: widget.window),
+            ),
+          );
+          final rest = Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.card, 8, Gap.card, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  label: '${box.count} of ${night.tickets.length} guests are in',
+                  excludeSemantics: true,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Flexible(
+                        child: FittedBox(
+                          child: Text('${box.count}', style: type(64, width: 100, weight: 850, height: 1.05)),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          widget.slow ? 'Asking the box' : 'in, ${night.tickets.length - box.count} to come',
+                          style: type(17, width: 80, weight: 600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _code,
+                        onSubmitted: (_) => _send(),
+                        textCapitalization: TextCapitalization.characters,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        maxLength: 40,
+                        textInputAction: TextInputAction.go,
+                        cursorColor: Paints.ink,
+                        style: type(19, width: 90, weight: 700),
+                        decoration: fieldLook('Type a code', onCard: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    CardButton('Check', dark: true, onPressed: _send),
+                  ],
+                ),
+              ],
+            ),
+          );
           return ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: ColoredBox(
               color: roll,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!tight) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(Gap.card, 14, 8, 12),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  night.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: type(22, width: 75, weight: 700),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${doorName(widget.desk.door)}, ${day(night.startsAt)}, ${clock(night.startsAt)}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: type(14.5, width: 75, weight: 550),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (widget.onLeave != null)
-                            IconButton(
-                              tooltip: 'All evenings',
-                              onPressed: widget.onLeave,
-                              color: Paints.ink,
-                              icon: const Icon(Icons.close, size: 24),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: Gap.card),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(3),
-                          child: ColoredBox(color: Paints.dusk, child: widget.window),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    const Holes(),
-                  ],
-                  Flexible(
-                    flex: tight ? 1 : 0,
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(Gap.card, 8, Gap.card, 16),
+              child: !tight
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        head,
+                        Expanded(child: window),
+                        const SizedBox(height: 16),
+                        const Holes(),
+                        rest,
+                      ],
+                    )
+                  // With the keyboard open the window gives way. With very large letters it stays, and the ticket scrolls.
+                  : SingleChildScrollView(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Semantics(
-                            label: '${box.count} of ${night.tickets.length} guests are in',
-                            excludeSemantics: true,
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.baseline,
-                              textBaseline: TextBaseline.alphabetic,
-                              children: [
-                                Flexible(
-                                  child: FittedBox(
-                                    child: Text('${box.count}', style: type(64, width: 100, weight: 850, height: 1.05)),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    widget.slow ? 'Asking the box' : 'in, ${night.tickets.length - box.count} to come',
-                                    style: type(17, width: 80, weight: 600),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _code,
-                                  onSubmitted: (_) => _send(),
-                                  textCapitalization: TextCapitalization.characters,
-                                  autocorrect: false,
-                                  enableSuggestions: false,
-                                  maxLength: 40,
-                                  textInputAction: TextInputAction.go,
-                                  cursorColor: Paints.ink,
-                                  style: type(19, width: 90, weight: 700),
-                                  decoration: fieldLook('Type a code', onCard: true),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              CardButton('Check', dark: true, onPressed: _send),
-                            ],
-                          ),
+                          if (!typing) ...[
+                            head,
+                            SizedBox(height: max(320, size.maxHeight * .7), child: window),
+                            const SizedBox(height: 16),
+                            const Holes(),
+                          ],
+                          rest,
                         ],
                       ),
                     ),
-                  ),
-                ],
-              ),
             ),
           );
         },

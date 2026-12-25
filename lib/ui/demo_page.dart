@@ -408,19 +408,37 @@ class _Outside extends StatelessWidget {
           ),
         );
       }
+      final large = MediaQuery.textScalerOf(context).scale(16) > 21;
+      final scan = CardButton('Scan', onPressed: onHold);
+      final other = CardButton('Another guest', quiet: true, onPressed: hall.nextGuest);
       return Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: Center(child: HeldTicket(hall.held))),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(child: CardButton('Scan', onPressed: onHold)),
-                const SizedBox(width: 8),
-                Expanded(flex: 2, child: CardButton('Another guest', quiet: true, onPressed: hall.nextGuest)),
-              ],
+            Expanded(
+              child: Center(
+                // Paper does not follow the settings of the phone, so it is only fitted in.
+                child: large
+                    ? FittedBox(
+                        child: SizedBox(width: 260, child: MediaQuery.withNoTextScaling(child: HeldTicket(hall.held))),
+                      )
+                    : HeldTicket(hall.held),
+              ),
             ),
+            const SizedBox(height: 10),
+            if (large) ...[
+              scan,
+              const SizedBox(height: 8),
+              other,
+            ] else
+              Row(
+                children: [
+                  Expanded(child: scan),
+                  const SizedBox(width: 8),
+                  Expanded(flex: 2, child: other),
+                ],
+              ),
           ],
         ),
       );
@@ -462,27 +480,28 @@ class DoorList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          doors.length == 1 ? 'This door is on its own' : '${doors.length} doors agree',
-          style: type(34, width: 85, weight: 850, colour: Paints.white, height: 1.05),
-        ),
+        Heading(doors.length == 1 ? 'This door is on its own' : '${doors.length} doors agree'),
         const SizedBox(height: 12),
         for (final (i, d) in doors.indexed)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(doorName(d), style: type(18, colour: Paints.white, weight: 650)),
-                ),
-                Text(
-                  [
-                    if (d == desk.door) 'This phone',
-                    if (i == 0 && desk.standing != Standing.alone) 'keeps the box',
-                  ].join(', '),
-                  style: type(15, colour: Paints.quiet, weight: 450),
-                ),
-              ],
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                children: [
+                  Text(doorName(d), style: type(18, colour: Paints.white, weight: 650)),
+                  Text(
+                    [
+                      if (d == desk.door) 'This phone',
+                      if (i == 0 && desk.standing != Standing.alone) 'keeps the box',
+                    ].join(', '),
+                    style: type(15, colour: Paints.quiet, weight: 450),
+                  ),
+                ],
+              ),
             ),
           ),
       ],

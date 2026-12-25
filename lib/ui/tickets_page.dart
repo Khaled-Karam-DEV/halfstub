@@ -128,10 +128,7 @@ class _TicketsPageState extends State<TicketsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              night.title,
-                              style: type(34, width: 85, weight: 850, colour: Paints.white, height: 1.05),
-                            ),
+                            Heading(night.title),
                             const SizedBox(height: 6),
                             Text(
                               '${nightLine(night)}. ${many(night.tickets.length, 'ticket')}.',

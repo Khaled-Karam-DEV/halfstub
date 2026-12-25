@@ -94,7 +94,7 @@ class _StartPageState extends State<StartPage> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(Gap.page, 28, Gap.page, 16),
                     children: [
-                      Text('Halfstub', style: type(52, width: 110, weight: 850, colour: Paints.white, height: 1)),
+                      const Heading('Halfstub', size: 52, width: 110, oneLine: true),
                       const SizedBox(height: 20),
                       _NightCard(
                         title: 'The Lighthouse Keepers',

@@ -42,6 +42,26 @@ class CardButton extends StatelessWidget {
   }
 }
 
+/// A heading. It is large already, so it grows less than the text, and its words stay whole.
+class Heading extends StatelessWidget {
+  const Heading(this.words, {this.size = 34, this.width = 85, this.oneLine = false, super.key});
+  final String words;
+  final double size, width;
+  final bool oneLine;
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(
+      words,
+      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.25),
+      style: type(size, width: width, weight: 850, colour: Paints.white, height: oneLine ? 1 : 1.05),
+    );
+    return Semantics(
+      header: true,
+      child: oneLine ? FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: text) : text,
+    );
+  }
+}
+
 /// A quiet way to another page.
 class TextLink extends StatelessWidget {
   const TextLink(this.label, {required this.onPressed, super.key});

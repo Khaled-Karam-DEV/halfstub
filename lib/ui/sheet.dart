@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'look.dart';
+import 'parts.dart';
 
 /// A page to work on: its name, a way back, and one thing to do at the bottom.
 class Sheet extends StatelessWidget {
@@ -29,12 +30,7 @@ class Sheet extends StatelessWidget {
                       onPressed: () => Navigator.of(context).maybePop(),
                     ),
                     const SizedBox(width: 4),
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(title, style: type(28, width: 85, weight: 850, colour: Paints.white, height: 1.1)),
-                      ),
-                    ),
+                    Expanded(child: Heading(title, size: 28)),
                   ],
                 ),
               ),

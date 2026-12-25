@@ -161,13 +161,18 @@ class _NewEveningPageState extends State<NewEveningPage> {
           ),
         ),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(flex: 2, child: CardButton(day(_at), quiet: true, onPressed: _pickDay)),
-            const SizedBox(width: 8),
-            Expanded(child: CardButton(clock(_at), quiet: true, onPressed: _pickTime)),
-          ],
-        ),
+        if (MediaQuery.textScalerOf(context).scale(16) > 21) ...[
+          CardButton(day(_at), quiet: true, onPressed: _pickDay),
+          const SizedBox(height: 8),
+          CardButton(clock(_at), quiet: true, onPressed: _pickTime),
+        ] else
+          Row(
+            children: [
+              Expanded(flex: 2, child: CardButton(day(_at), quiet: true, onPressed: _pickDay)),
+              const SizedBox(width: 8),
+              Expanded(child: CardButton(clock(_at), quiet: true, onPressed: _pickTime)),
+            ],
+          ),
         const SizedBox(height: 22),
         Text('The colour of the roll', style: on()),
         const SizedBox(height: 2),
