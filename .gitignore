@@ -46,6 +46,7 @@ app.*.map.json
 
 # Keys and settings stay on the computer that made them
 .env*
+*.env
 !.env.example
 *.jks
 *.keystore
