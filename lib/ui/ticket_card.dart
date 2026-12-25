@@ -58,10 +58,11 @@ class _TicketCardState extends State<TicketCard> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
-    _run = AnimationController(vsync: this)..addStatusListener((s) => s.isCompleted ? widget.onDone?.call() : null);
+    _run = AnimationController(vsync: this)
+      ..addStatusListener((s) => s.isCompleted && !_still ? widget.onDone?.call() : null);
   }
 
-  bool _started = false;
+  bool _started = false, _still = false;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -76,8 +77,12 @@ class _TicketCardState extends State<TicketCard> with SingleTickerProviderStateM
   }
 
   void _start() {
-    if (MediaQuery.disableAnimationsOf(context) || widget.state == CardState.whole) {
-      _run.value = widget.state == CardState.whole ? 0 : 1;
+    final whole = widget.state == CardState.whole;
+    _still = whole || MediaQuery.disableAnimationsOf(context);
+    if (_still) {
+      _run.value = whole ? 0 : 1;
+      // Told later, because this runs while the page is being built.
+      if (!whole) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? widget.onDone?.call() : null);
       return;
     }
     _run.duration = widget.state == CardState.tear ? TicketCard.time : TicketCard.landing;
@@ -94,7 +99,7 @@ class _TicketCardState extends State<TicketCard> with SingleTickerProviderStateM
   TicketHalves _draw(Size size, double text) {
     final scale = min(MediaQuery.devicePixelRatioOf(context), 3.0), key = (widget.print, size, text, scale);
     if (_drawnFor != key) {
-      _halves?.dispose();
+      final old = _halves;
       _halves = TicketHalves(
         size: size,
         perf: (size.height * .69).roundToDouble(),
@@ -104,6 +109,7 @@ class _TicketCardState extends State<TicketCard> with SingleTickerProviderStateM
         face: (c, s, perf) => printTicket(c, s, perf, widget.print, text),
       );
       _drawnFor = key;
+      old?.dispose();
     }
     return _halves!;
   }
@@ -113,6 +119,8 @@ class _TicketCardState extends State<TicketCard> with SingleTickerProviderStateM
     final text = MediaQuery.textScalerOf(context).scale(100) / 100;
     return LayoutBuilder(
       builder: (context, box) {
+        // Nothing can be drawn on nothing, or without an end.
+        if (!box.biggest.isFinite || box.biggest.shortestSide < 40) return const SizedBox.shrink();
         final halves = _draw(box.biggest, text.clamp(1, 1.5));
         return CustomPaint(painter: _CardPainter(halves, widget.state, _run), size: box.biggest);
       },
@@ -164,13 +172,15 @@ void _line(Canvas c, String s, Offset at, TextStyle style, double room, {bool ri
     text: TextSpan(text: s, style: style),
     textDirection: TextDirection.ltr,
     maxLines: 1,
+    ellipsis: '…',
   )..layout();
-  // Long names get narrower first, as a printer would do it, and never leave the card.
+  // A long name gets narrower first, as a printer would do it. What is still too long ends in dots.
+  if (room / p.width < .42) p.layout(maxWidth: room / .42);
   final squeeze = min(1.0, room / p.width);
   c
     ..save()
-    ..translate(right ? at.dx - p.width * squeeze : at.dx, at.dy + p.height * (1 - max(squeeze, .72)) / 2)
-    ..scale(squeeze, max(squeeze, .72));
+    ..translate(right ? at.dx - p.width * squeeze : at.dx, at.dy + p.height * (1 - max(squeeze, .6)) / 2)
+    ..scale(squeeze, max(squeeze, .6));
   p.paint(c, Offset.zero);
   c.restore();
   p.dispose();
@@ -184,17 +194,20 @@ void printTicket(Canvas c, Size s, double perf, Print p, double text) {
     dot.color = (speck.nextBool() ? Paints.white : Paints.ink).withValues(alpha: .07 * speck.nextDouble());
     c.drawRect(Rect.fromLTWH(speck.nextDouble() * s.width, speck.nextDouble() * s.height, 1.2, .8), dot);
   }
-  _line(c, p.title, const Offset(Gap.card, 18), type(22 * text, width: 75, weight: 700), room);
-  _line(c, p.when, Offset(Gap.card, 18 + 28 * text), type(14.5 * text, width: 75, weight: 550), room);
+  // On a very short screen the answer stays, and the title goes.
+  final nameTop = perf - 26 - 58 * text, tight = nameTop - 80 - 62 * text < 0, top = tight ? 14.0 : 18 + 62 * text;
+  if (!tight) {
+    _line(c, p.title, const Offset(Gap.card, 18), type(22 * text, width: 75, weight: 700), room);
+    _line(c, p.when, Offset(Gap.card, 18 + 28 * text), type(14.5 * text, width: 75, weight: 550), room);
+  }
+  _word(c, p.word, Rect.fromLTWH(Gap.card, top, room, max(24, nameTop - 18 - top)), wordColour(roll));
 
   final seat = type(56 * min(text, 1.2), width: 80, weight: 850, height: 1);
   final seatWide = (TextPainter(
     text: TextSpan(text: p.seat, style: seat),
     textDirection: TextDirection.ltr,
   )..layout()).width;
-  final nameTop = perf - 26 - 58 * text, nameRoom = room - min(seatWide, room * .4) - 16;
-  final top = 18 + 28 * text + 34 * text, tall = nameTop - 18 - top;
-  if (tall > 30) _word(c, p.word, Rect.fromLTWH(Gap.card, top, room, tall));
+  final nameRoom = room - min(seatWide, room * .4) - 16;
   _line(c, p.guest, Offset(Gap.card, nameTop), type(31 * text, width: 90, weight: 750), nameRoom);
   _line(c, p.note, Offset(Gap.card, nameTop + 37 * text), type(16.5 * text, width: 75), nameRoom);
   _line(c, p.seat, Offset(right, perf - 26 - 54 * min(text, 1.2)), seat, room * .4, right: true);
@@ -212,7 +225,7 @@ void printTicket(Canvas c, Size s, double perf, Print p, double text) {
 }
 
 /// The one word that has to be read from two metres away. It fills its space, whatever its length.
-void _word(Canvas c, String word, Rect box) {
+void _word(Canvas c, String word, Rect box, Color colour) {
   final wide = word.length <= 2
       ? 118.0
       : word.length <= 4
@@ -221,7 +234,7 @@ void _word(Canvas c, String word, Rect box) {
   final p = TextPainter(
     text: TextSpan(
       text: word,
-      style: type(200, width: wide, weight: 900, colour: Paints.print, height: 1),
+      style: type(200, width: wide, weight: 900, colour: colour, height: 1),
     ),
     textDirection: TextDirection.ltr,
   )..layout();

@@ -163,34 +163,47 @@ Future<int> database() async {
 }
 
 /// Files in git that must not be public. Values are never printed.
-Future<List<String>> guard() async {
-  final list = await Process.run('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
-  if (list.exitCode != 0) return ['git could not list the files, so nothing was checked'];
+Future<List<String>> guard([String folder = '.']) async {
+  Future<Set<String>?> git(List<String> args) async {
+    final p = await Process.run('git', ['ls-files', '-z', ...args], workingDirectory: folder, stdoutEncoding: utf8);
+    return p.exitCode == 0 ? {...(p.stdout as String).split('\u0000').where((n) => n.isNotEmpty)} : null;
+  }
+
+  final names = await git(['--cached', '--others', '--exclude-standard']), gone = await git(['--deleted']);
+  if (names == null || gone == null) return ['git could not list the files, so nothing was checked'];
+  names.removeAll(gone);
+  if (names.isEmpty) return ['there are no files, so nothing was checked'];
   final out = <String>[];
-  for (final name in (list.stdout as String).split('\u0000').where((n) => n.isNotEmpty)) {
-    final file = File(name);
-    if (!file.existsSync()) continue;
+  for (final name in names) {
     if (forbiddenName(name)) out.add('$name: this file must not be in the repo');
-    final bytes = file.readAsBytesSync();
-    if (bytes.contains(0)) continue;
-    for (final what in problemsIn(String.fromCharCodes(bytes))) {
+    final file = File('$folder/$name');
+    if (!file.existsSync()) {
+      out.add('$name: could not be opened, so it was not checked');
+      continue;
+    }
+    for (final what in problemsIn(textOf(file.readAsBytesSync()))) {
       out.add('$name: $what');
     }
   }
   return out;
 }
 
+/// Without its zero bytes, UTF-16 is readable too, and so is the text inside pictures and fonts.
+String textOf(List<int> bytes) => String.fromCharCodes(bytes.where((b) => b != 0));
+
 bool forbiddenName(String name) =>
-    RegExp(r'(^|/)\.env(?!\.example$)|\.(jks|keystore|pem|p12)$|(^|/)key\.properties$').hasMatch(name);
+    RegExp(r'(^|/)\.env(?!\.example$)|\.env$|\.(jks|keystore|pem|p12)$|(^|/)key\.properties$').hasMatch(name);
 
 final _secret = RegExp(
   r'AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|\bsk[-_](live|test|proj|ant)[A-Za-z0-9_-]{10,}|'
   r'sb_secret_\w{8,}|postgres(ql)?://[^\s:/]+:[^\s@]+@(?!127\.0\.0\.1|localhost)|'
   r'AIza[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|BEGIN [A-Z ]*PRIVATE KEY',
 );
-final _path = RegExp(r'\b[a-zA-Z]:[\\/]+[\w.-]+[\\/]+[\w.-]|/(home|users)/[a-z]+/', caseSensitive: false);
+final _path = RegExp(r'\b[a-zA-Z]:[\\/]+[\w. -]+[\\/]+[\w.-]|/(home|users)/[\w.-]+/', caseSensitive: false);
+final _mail = RegExp(r'\b[\w.+-]+@(gmail|outlook|hotmail|yahoo|icloud|proton)\.\w+', caseSensitive: false);
 
 List<String> problemsIn(String text) => [
   if (_secret.hasMatch(text)) 'looks like it holds a secret',
   if (_path.hasMatch(text)) 'holds a path from someone\'s computer',
+  if (_mail.hasMatch(text)) 'holds a personal email address',
 ];

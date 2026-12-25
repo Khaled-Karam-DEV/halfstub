@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 /// The room, the card and the print. The only home of colours, type and space.
 abstract final class Paints {
   static const ground = Color(0xFF1F3FA8), dusk = Color(0xFF14183A), ink = Color(0xFF14183A);
-  static const print = Color(0xFFFFE9DF), core = Color(0xFFFFF4EC), white = Color(0xFFFFFFFF);
+  static const print = Color(0xFFFFF4EC), core = Color(0xFFFFF4EC), white = Color(0xFFFFFFFF);
   static const quiet = Color(0xFFC9D4FF), line = Color(0xFF4A66C4), alarm = Color(0xFFFFC53D);
 }
 
@@ -15,6 +15,9 @@ const rolls = <String, Color>{
   'violet': Color(0xFFB48CF2),
 };
 Color rollColour(String name) => rolls[name] ?? rolls['red']!;
+
+/// The big word is pale on a strong roll and dark on a light one.
+Color wordColour(Color roll) => contrast(Paints.print, roll) >= 3 ? Paints.print : Paints.ink;
 
 /// One family: wide says the answer, narrow says the details.
 TextStyle type(

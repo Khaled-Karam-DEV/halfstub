@@ -2,11 +2,17 @@
 library;
 
 abstract final class Limits {
-  static const tickets = 2000, name = 80, seat = 12, title = 60, venue = 60, door = 20, doors = 8;
+  static const tickets = 2000, name = 80, seat = 12, title = 60, venue = 60, door = 20, doors = 8, code = 16;
 }
 
 /// Letters that can't be mistaken for each other when somebody reads them aloud.
 const codeLetters = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/// A time with its zone, and a day that exists. Dart alone would turn 2027-13-45 into some day in 2028.
+DateTime? readTime(String s) {
+  final t = DateTime.tryParse(s);
+  return t != null && t.isUtc && t.toIso8601String().startsWith(s.split('.').first.replaceAll('Z', '')) ? t : null;
+}
 
 /// What a scanner or a person gives us, as it is printed: no spaces or dashes, capitals.
 String tidyCode(String raw) => raw.trim().toUpperCase().replaceAll(RegExp(r'[\s\-]'), '');
@@ -19,8 +25,12 @@ class Ticket {
 
   static Ticket? read(Object? j) => switch (j) {
     {'id': final String id, 'code': final String code, 'guest': final String guest, 'seat': final String seat}
-        when id.isNotEmpty && code.isNotEmpty && guest.length <= Limits.name && seat.length <= Limits.seat =>
-      Ticket(id: id, code: code, guest: guest, seat: seat),
+        when id.isNotEmpty &&
+            tidyCode(code).isNotEmpty &&
+            code.length <= Limits.code &&
+            guest.length <= Limits.name &&
+            seat.length <= Limits.seat =>
+      Ticket(id: id, code: tidyCode(code), guest: guest, seat: seat),
     _ => null,
   };
 }
@@ -33,11 +43,16 @@ class Night {
     required this.startsAt,
     required this.roll,
     required List<Ticket> tickets,
-  }) : tickets = List.unmodifiable(tickets) {
-    for (final t in this.tickets) {
+    int skipped = 0,
+  }) {
+    for (final t in tickets) {
+      // Two guests on one code or one id would turn the second one away at the door.
+      if (_byCode.containsKey(t.code) || _byId.containsKey(t.id)) continue;
       _byCode[t.code] = t;
       _byId[t.id] = t;
     }
+    this.tickets = List.unmodifiable(_byId.values);
+    this.skipped = skipped + tickets.length - this.tickets.length;
   }
 
   final String id, title, venue;
@@ -45,7 +60,10 @@ class Night {
 
   /// The colour of tonight's roll, by name. The look knows the paint.
   final String roll;
-  final List<Ticket> tickets;
+  late final List<Ticket> tickets;
+
+  /// Tickets that could not be used: broken, or a double. Shown to people, never swallowed.
+  late final int skipped;
   final _byCode = <String, Ticket>{}, _byId = <String, Ticket>{};
 
   Ticket? withCode(String raw) => _byCode[tidyCode(raw)];
@@ -62,15 +80,20 @@ class Night {
 
   /// Null when it is not a night at all. A ticket that can't be read is left out, not the whole night.
   static Night? read(Object? j) {
-    if (j case {
-      'id': final String id,
-      'title': final String title,
-      'venue': final String venue,
-      'startsAt': final String at,
-      'roll': final String roll,
-      'tickets': final List<Object?> list,
-    } when id.isNotEmpty && list.length <= Limits.tickets) {
-      final start = DateTime.tryParse(at);
+    if (j
+        case {
+          'id': final String id,
+          'title': final String title,
+          'venue': final String venue,
+          'startsAt': final String at,
+          'roll': final String roll,
+          'tickets': final List<Object?> list,
+        }
+        when id.isNotEmpty &&
+            title.length <= Limits.title &&
+            venue.length <= Limits.venue &&
+            list.length <= Limits.tickets) {
+      final start = readTime(at), tickets = [for (final t in list) ?Ticket.read(t)];
       if (start == null) return null;
       return Night(
         id: id,
@@ -78,7 +101,8 @@ class Night {
         venue: venue,
         startsAt: start,
         roll: roll,
-        tickets: [for (final t in list) ?Ticket.read(t)],
+        tickets: tickets,
+        skipped: list.length - tickets.length,
       );
     }
     return null;
@@ -115,7 +139,7 @@ class Tear {
       'at': final String at,
       'alone': final bool alone,
     } when id.isNotEmpty && ticket.isNotEmpty && door.length <= Limits.door) {
-      final when = DateTime.tryParse(at);
+      final when = readTime(at);
       return when == null ? null : Tear(id: id, ticket: ticket, door: door, at: when, alone: alone);
     }
     return null;

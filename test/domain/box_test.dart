@@ -60,6 +60,78 @@ void main() {
     expect(box.wouldPut(tear('mine', 't1')), Put.again);
   });
 
+  test('no tear is ever lost, in any order of what the box phone says', () {
+    final a = tear('a', 't1'), b = tear('b', 't1'), mine = tear('mine', 't1');
+    final said = <void Function(StubBox)>[
+      (x) => x.put(mine),
+      (x) => x.accept(a),
+      (x) => x.acceptClash(Clash(kept: a, extra: b)),
+      (x) => x.acceptClash(Clash(kept: a, extra: mine)),
+    ];
+    void orders(List<int> done) {
+      if (done.length == said.length) {
+        final x = StubBox(box.night);
+        for (final i in done) {
+          said[i](x);
+        }
+        expect(x.tearOf('t1')!.id, 'a', reason: '$done');
+        expect({for (final c in x.clashes) c.extra.id}, {'b', 'mine'}, reason: '$done');
+        expect(x.clashes.every((c) => c.kept.id == 'a'), isTrue, reason: '$done');
+        return;
+      }
+      for (var i = 0; i < said.length; i++) {
+        if (!done.contains(i)) orders([...done, i]);
+      }
+    }
+
+    orders([]);
+  });
+
+  test('the box may change its mind, and nothing contradicts itself', () {
+    box
+      ..put(tear('a', 't1'))
+      ..put(tear('b', 't1'))
+      ..acceptClash(Clash(kept: tear('b', 't1'), extra: tear('a', 't1')));
+    expect((box.tearOf('t1')!.id, box.clashes.single.extra.id), ('b', 'a'));
+    box.accept(tear('c', 't1'));
+    expect({for (final c in box.clashes) (c.kept.id, c.extra.id)}, {('c', 'a'), ('c', 'b')});
+  });
+
+  test('one tear can not belong to two tickets', () {
+    box
+      ..put(tear('a', 't1'))
+      ..put(tear('b', 't1'));
+    expect(box.put(tear('a', 't2')), Put.stranger);
+    expect(box.put(tear('b', 't2')), Put.stranger);
+    box.accept(tear('a', 't2'));
+    expect(box.tearOf('t2'), isNull);
+  });
+
+  test('a night that would turn guests away is read with care', () {
+    Map<String, Object?> j(List<Object?> tickets, {String title = 'T', String at = '2027-01-16T19:30:00.000Z'}) => {
+      'id': 'x',
+      'title': title,
+      'venue': 'V',
+      'startsAt': at,
+      'roll': 'red',
+      'tickets': tickets,
+    };
+    Map<String, Object?> t(String id, String code, [String guest = 'G']) => {
+      'id': id,
+      'code': code,
+      'guest': guest,
+      'seat': 'A1',
+    };
+    final n = Night.read(
+      j([t('1', 'ab-12'), t('2', 'AB12'), t('1', 'ZZZZ'), t('4', 'QQQQ', 'x' * 81), t('5', ' - ')]),
+    )!;
+    expect((n.withCode('ab 12')!.id, n.tickets.length, n.skipped), ('1', 1, 4));
+    expect(Night.read(j([], title: 'x' * 61)), isNull);
+    expect(Night.read(j([], at: '2027-01-16T19:30:00')), isNull);
+    expect(Night.read(j([], at: '2027-13-45T19:30:00Z')), isNull);
+    expect(Night.read(j([], at: '2027-01-16T19:30:00Z')), isNotNull);
+  });
+
   test('our own tear, confirmed, is no clash', () {
     box.put(tear('mine', 't1', alone: true));
     box.accept(tear('mine', 't1', alone: true));

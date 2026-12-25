@@ -42,3 +42,18 @@ Future<void> shot(WidgetTester t, String name) async {
       ..writeAsBytesSync(d!.buffer.asUint8List());
   });
 }
+
+/// How much of the screen has this colour, 0 to 1. Proves that something was really painted.
+Future<double> share(WidgetTester t, Color colour) async {
+  final b = whole.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  return (await t.runAsync(() async {
+    final i = await b.toImage(), d = (await i.toByteData())!;
+    i.dispose();
+    var hits = 0;
+    final want = [(colour.r * 255).round(), (colour.g * 255).round(), (colour.b * 255).round()];
+    for (var k = 0; k < d.lengthInBytes; k += 4) {
+      if ([0, 1, 2].every((c) => (d.getUint8(k + c) - want[c]).abs() < 12)) hits++;
+    }
+    return hits * 4 / d.lengthInBytes;
+  }))!;
+}

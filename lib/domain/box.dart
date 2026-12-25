@@ -39,7 +39,7 @@ enum Put {
   /// Another tear of the same ticket came first.
   clash,
 
-  /// No such ticket tonight.
+  /// No such ticket tonight, or this tear already belongs to another one.
   stranger,
 }
 
@@ -51,11 +51,14 @@ class StubBox {
   final List<Night> others;
 
   final _torn = <String, Tear>{};
-  final _clashes = <String, Clash>{};
+
+  /// Tears that came second. The one that counts is always looked up, so the two can't disagree.
+  final _extra = <String, Tear>{};
+  final _ticketOf = <String, String>{};
 
   /// In the order they came.
   Iterable<Tear> get tears => _torn.values;
-  Iterable<Clash> get clashes => _clashes.values;
+  List<Clash> get clashes => [for (final t in _extra.values) Clash(kept: _torn[t.ticket]!, extra: t)];
   int get count => _torn.length;
   Tear? tearOf(String ticket) => _torn[ticket];
 
@@ -74,32 +77,36 @@ class StubBox {
 
   /// Says what would happen, and changes nothing. So a phone can save first.
   Put wouldPut(Tear t) {
-    if (night.withId(t.ticket) == null) return Put.stranger;
+    if (!_fits(t)) return Put.stranger;
     final first = _torn[t.ticket];
     if (first == null) return Put.torn;
-    return first.id == t.id || _clashes.containsKey(t.id) ? Put.again : Put.clash;
+    return first.id == t.id || _extra.containsKey(t.id) ? Put.again : Put.clash;
   }
 
   Put put(Tear t) {
     final what = wouldPut(t);
     if (what == Put.torn) _torn[t.ticket] = t;
-    if (what == Put.clash) _clashes[t.id] = Clash(kept: _torn[t.ticket]!, extra: t);
+    if (what == Put.clash) _extra[t.id] = t;
+    if (what != Put.stranger) _ticketOf[t.id] = t.ticket;
     return what;
   }
 
   /// The box phone has spoken: this tear counts, whatever this door thought.
-  /// A different tear of ours for the same ticket becomes the clash.
+  /// A different tear of ours for the same ticket stays, as the one that came second.
   void accept(Tear kept) {
-    if (night.withId(kept.ticket) == null) return;
+    if (!_fits(kept)) return;
     final ours = _torn[kept.ticket];
+    if (ours != null && ours.id != kept.id) _extra[ours.id] = ours;
+    _extra.remove(kept.id);
     _torn[kept.ticket] = kept;
-    _clashes.remove(kept.id);
-    if (ours != null && ours.id != kept.id) _clashes[ours.id] = Clash(kept: kept, extra: ours);
+    _ticketOf[kept.id] = kept.ticket;
   }
 
   void acceptClash(Clash c) {
-    if (night.withId(c.kept.ticket) == null) return;
-    _torn[c.kept.ticket] = c.kept;
-    _clashes[c.extra.id] = c;
+    accept(c.kept);
+    if (_fits(c.extra) && c.extra.id != _torn[c.extra.ticket]?.id) put(c.extra);
   }
+
+  /// A ticket of tonight, and a tear that was not used for another ticket before.
+  bool _fits(Tear t) => night.withId(t.ticket) != null && (_ticketOf[t.id] ?? t.ticket) == t.ticket;
 }
