@@ -161,6 +161,112 @@ void main() {
     await settle(t, 5000);
   });
 
+  testWidgets('a used ticket held beside a good one: the refusal stays until somebody has seen it', (t) async {
+    final desk = await KeeperDesk.open(night: demoNight, door: 'Front', shelf: MemoryShelf());
+    await desk.scan(demoNight.tickets[1].code);
+    late ValueChanged<String> read;
+    await show(
+      t,
+      MaterialApp(
+        home: DoorPhone(
+          desk: desk,
+          doors: (_) => const SizedBox(),
+          window: (_, r) {
+            read = r;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    Future<void> frames(int n) async {
+      for (var i = 0; i < n; i++) {
+        read(demoNight.tickets[1].code);
+        read(demoNight.tickets[2].code);
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await frames(30);
+    expect(find.bySemanticsLabel(RegExp('^Used')), findsOneWidget);
+    expect(desk.box.count, 1);
+    await t.tap(find.text('Next guest'));
+    await t.pump();
+    await frames(5);
+    expect(find.bySemanticsLabel(RegExp('^In. ')), findsOneWidget, reason: 'now the good one has its turn');
+    await settle(t, 5000);
+  });
+
+  testWidgets('a name that is taken: the camera waits, and one touch joins with the next name', (t) async {
+    final box = await KeeperDesk.open(night: demoNight, door: 'Side', shelf: MemoryShelf());
+    final called = <String>[];
+    late ValueChanged<String> read;
+    await show(
+      t,
+      MaterialApp(
+        home: JoinPage(
+          cupboard: MemoryCupboard(),
+          join: (invite, name, cupboard) async {
+            called.add(name);
+            if (name == 'Side') throw const NameTaken();
+            throw const BoxFull();
+          },
+          window: (r) {
+            read = r;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    final code = '${Invite(addresses: ['10.0.0.1'], port: 5000, key: randomBytes(32))}';
+    read(code);
+    await settle(t, 200);
+    expect(find.textContaining('already'), findsOneWidget);
+    expect(find.text('Side 2'), findsOneWidget);
+    await shot(t, 'join-name');
+    await t.enterText(find.byType(TextField).first, 'Sid');
+    read(code);
+    await settle(t, 200);
+    expect(called, ['Side'], reason: 'not with half a name');
+    await t.enterText(find.byType(TextField).first, 'Stage');
+    await t.tap(find.text('Join with this name'));
+    await settle(t, 200);
+    expect(called, ['Side', 'Stage']);
+    box.dispose();
+    expect([nextName('Side'), nextName('Side 2'), nextName('a' * 20)], ['Side 2', 'Side 3', '${'a' * 18} 2']);
+  });
+
+  testWidgets('a door behind a box only says what it knows', (t) async {
+    final box = await KeeperDesk.open(night: demoNight, door: 'Far', shelf: MemoryShelf());
+    late DoorDesk side;
+    unawaited(
+      DoorDesk.join(
+        dial: () async {
+          final (a, b) = MemoryLine.pair(delay: Duration.zero);
+          box.attach(a);
+          return b;
+        },
+        door: 'Side',
+        phone: 'p',
+        shelf: (_) async => MemoryShelf(),
+      ).then((d) => side = d),
+    );
+    await settle(t, 200);
+    await show(
+      t,
+      MaterialApp(
+        home: DoorPhone(desk: side, doors: (_) => const SizedBox(), window: (_, _) => const SizedBox()),
+      ),
+    );
+    await t.enterText(find.byType(TextField), demoNight.tickets[1].code);
+    await t.tap(find.text('Check'));
+    await settle(t);
+    expect(find.text('The box has it'), findsOneWidget);
+    await settle(t, 5000);
+    side.dispose();
+    box.dispose();
+    await settle(t, 100);
+  });
+
   testWidgets('a far door says when it is alone, why, and what to do', (t) async {
     final desk = await KeeperDesk.open(night: demoNight, door: 'Back', shelf: MemoryShelf()), cloud = FakeCloud();
     cloud.night = demoNight;
@@ -172,6 +278,13 @@ void main() {
         home: DoorPhone(desk: desk, server: sync, doors: (_) => const SizedBox(), window: (_, _) => const SizedBox()),
       ),
     );
+    expect(sync.state, CloudState.asking);
+    cloud.silent = true;
+    sync.start();
+    await settle(t, 2200);
+    expect(find.textContaining('No internet, so this door is alone'), findsOneWidget, reason: 'no answer for 2 s');
+    cloud.silent = false;
+    await settle(t, 1000);
     Future<void> round() async {
       unawaited(sync.run());
       await settle(t, 200);
@@ -298,6 +411,20 @@ void main() {
     await settle(t);
     expect(find.textContaining('did not accept'), findsOneWidget);
     expect(await c.all(), hasLength(1));
+  });
+
+  testWidgets('a title that is still too long is said, not refused in silence', (t) async {
+    await show(t, MaterialApp(home: NewEveningPage(cupboard: MemoryCupboard())));
+    final f = find.byType(TextField, skipOffstage: false);
+    await t.showKeyboard(f.at(0));
+    t.testTextInput.updateEditingValue(TextEditingValue(text: 'a' * 63, composing: const TextRange(start: 0, end: 63)));
+    await t.pump();
+    await t.enterText(f.at(1), 'Loft');
+    await t.enterText(f.at(2), 'Ann');
+    await t.pump();
+    await t.tap(find.text('Make 1 ticket'));
+    await t.pump();
+    expect(find.text('Longer than 60 letters', skipOffstage: false), findsOneWidget);
   });
 
   testWidgets('a pasted title is cut where the database would cut it, never inside a letter', (t) async {

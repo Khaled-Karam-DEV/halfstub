@@ -25,6 +25,17 @@ class PostgresCloud implements Cloud {
 }
 
 void main() {
+  test('removing: gone when it is mine, harmless when it is not there, and said when it is not mine', () async {
+    final night = Night.read(aNight(3).json)!, mine = PostgresCloud(await Phone.open());
+    await removeNight(mine, night.id);
+    await newDoorCode(mine, night, 'Front', sure: () async => false);
+    final other = PostgresCloud(await Phone.open());
+    await expectLater(removeNight(other, night.id), throwsA(isA<NotTheMaker>()));
+    expect((await mine.ask('open_night', {'night_id': night.id}))! as Map, contains('night'));
+    await removeNight(mine, night.id);
+    expect(await mine.ask('open_night', {'night_id': night.id}), {'no': 'not_yours'});
+  });
+
   test('three boxes in three places, racing for the same tickets, end up the same', () async {
     final n = aNight(60), night = Night.read(n.json)!;
     final organiser = PostgresCloud(await Phone.open());

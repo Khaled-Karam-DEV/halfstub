@@ -68,6 +68,11 @@ class _NewEveningPageState extends State<NewEveningPage> {
     if (t != null && mounted) setState(() => _at = DateTime(_at.year, _at.month, _at.day, t.hour, t.minute));
   }
 
+  String? _wrong(TextEditingController c, int most, String empty) {
+    final n = sizeOf(c.text.trim());
+    return !_tried ? null : (n == 0 ? empty : (n > most ? 'Longer than $most letters' : null));
+  }
+
   bool get _good =>
       _title.text.trim().isNotEmpty &&
       _venue.text.trim().isNotEmpty &&
@@ -150,10 +155,7 @@ class _NewEveningPageState extends State<NewEveningPage> {
             textInputAction: TextInputAction.next,
             style: on(),
             cursorColor: Paints.white,
-            decoration: fieldLook(
-              'What is on',
-              error: _tried && _title.text.trim().isEmpty ? 'This is printed on every ticket' : null,
-            ),
+            decoration: fieldLook('What is on', error: _wrong(_title, Limits.title, 'This is printed on every ticket')),
           ),
           const SizedBox(height: 14),
           TextField(
@@ -164,10 +166,7 @@ class _NewEveningPageState extends State<NewEveningPage> {
             textInputAction: TextInputAction.next,
             style: on(),
             cursorColor: Paints.white,
-            decoration: fieldLook(
-              'Where',
-              error: _tried && _venue.text.trim().isEmpty ? 'The guests have to find it' : null,
-            ),
+            decoration: fieldLook('Where', error: _wrong(_venue, Limits.venue, 'The guests have to find it')),
           ),
           const SizedBox(height: 14),
           if (MediaQuery.textScalerOf(context).scale(16) > 21) ...[

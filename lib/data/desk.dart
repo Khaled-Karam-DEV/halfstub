@@ -184,6 +184,9 @@ class KeeperDesk extends Desk {
     _changed();
   });
 
+  /// "Side" and "Side door" are the same words on the screens.
+  static String _sound(String door) => door.trim().toLowerCase().replaceFirst(RegExp(r'\s+door$'), '');
+
   void _tellAll(Message m) {
     for (final g in _guests) {
       if (g.door != null) g.line.send(m);
@@ -260,8 +263,8 @@ class KeeperDesk extends Desk {
           door,
           for (final x in _guests)
             if (x.phone != phone) ?x.door,
-        }.map((d) => d.toLowerCase());
-        if (m['has'] == null && taken.contains(name.trim().toLowerCase())) {
+        }.map(_sound);
+        if (m['has'] == null && taken.contains(_sound(name))) {
           g.line.send({'no': 'name'});
           return;
         }

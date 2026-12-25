@@ -65,7 +65,8 @@ class DoorPhoneState extends State<DoorPhone> {
   /// From the camera: many times a second for one ticket.
   void read(String code) {
     final now = DateTime.now();
-    if (_asking) {
+    // A refusal stays until a person has seen it. A good ticket held beside it is read after "Next guest".
+    if (_asking || (_answer != null && _answer is! LetIn)) {
       _glance.still(code, now);
       return;
     }
@@ -427,6 +428,8 @@ class _AnswerView extends StatelessWidget {
       CloudSync(maker: false, state: != CloudState.fine) =>
         'Only this phone knows it yet. The other doors hear of it later.',
       final CloudSync s when !s.knows(tear) => 'Saved on this phone. Doors elsewhere hear of it through the server.',
+      // What the box could tell the others is not known here.
+      _ when desk is DoorDesk => 'The box has it',
       _ => desk.doors.length > 1 || server != null ? 'Every door knows it' : 'Saved on this phone',
     },
     AlreadyIn(:final first) => 'This ticket was torn at ${clock(first.at)}, ${doorName(first.door)}.',

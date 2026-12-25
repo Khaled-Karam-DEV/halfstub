@@ -375,7 +375,7 @@ void main() {
 
   test('two doors can not have one name, but a door that comes back keeps its own', () async {
     final side = await hall.door('Side');
-    for (final name in ['side ', 'FRONT']) {
+    for (final name in ['side ', 'FRONT', 'Side door']) {
       await expectLater(
         DoorDesk.join(dial: hall.dial, door: name, phone: 'new', times: quick, shelf: (_) async => MemoryShelf()),
         throwsA(isA<NameTaken>()),

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../domain/box.dart';
 import '../domain/night.dart';
 import 'cupboard.dart';
 import 'desk.dart';
@@ -15,6 +16,11 @@ abstract interface class Cloud {
 class CloudSaysNo implements Exception {
   const CloudSaysNo(this.why);
   final String why;
+}
+
+/// The evening is on the server, and belongs to an account this phone has lost.
+class NotTheMaker implements Exception {
+  const NotTheMaker();
 }
 
 Future<Map<String, Object?>> _yes(Cloud c, String function, Map<String, Object?> args) async {
@@ -48,11 +54,38 @@ Future<String?> newDoorCode(Cloud c, Night night, String door, {required Future<
 }
 
 /// Takes the evening off the server. That it is not there, or was never put there, is also fine.
+/// Throws [NotTheMaker] when it is there, and the server no longer knows this phone as its maker.
 Future<void> removeNight(Cloud c, String night) async {
+  Future<void> remove() => _yes(c, 'remove_night', {'night_id': night});
   try {
-    await _yes(c, 'remove_night', {'night_id': night});
+    return await remove();
   } on CloudSaysNo catch (e) {
     if (e.why != 'not_yours') rethrow;
+  }
+  // "Not yours" is said in both cases. An empty evening with the same id tells them apart, and names nobody.
+  final empty = Night(
+    id: night,
+    title: '-',
+    venue: '-',
+    startsAt: DateTime.utc(2027),
+    roll: 'red',
+    tickets: [Ticket(id: newId(), code: 'AAAA', guest: '-', seat: '')],
+  );
+  if (await _make(c, empty, '-') == null) throw const NotTheMaker();
+  await remove();
+}
+
+/// How many entries of [box] the server does not have. Null when it does not say.
+Future<int?> unsent(Cloud c, StubBox box) async {
+  try {
+    final m = await _yes(c, 'news', {'night_id': box.night.id, 'tears_after': 0, 'clashes_after': 0});
+    final there = {
+      for (final j in m['tears']! as List<Object?>) ?Tear.read(j)?.id,
+      for (final j in m['clashes']! as List<Object?>) ?Clash.read(j)?.extra.id,
+    };
+    return [...box.tears, for (final x in box.clashes) x.extra].where((t) => !there.contains(t.id)).length;
+  } on Object {
+    return null;
   }
 }
 
@@ -78,6 +111,8 @@ Future<Kept> joinByCode(Cloud c, String code, String door, Cupboard cupboard) as
 }
 
 enum CloudState {
+  /// Nothing was heard yet.
+  asking,
   fine,
 
   /// No internet, or no answer. It tries again.
@@ -114,8 +149,8 @@ class CloudSync extends ChangeNotifier {
   int unwanted = 0;
   int _tearsAt = 0, _clashesAt = 0;
   bool _made = false, _running = false, _again = false, _gone = false;
-  Timer? _timer;
-  CloudState state = CloudState.fine;
+  Timer? _timer, _slow;
+  CloudState state = CloudState.asking;
 
   List<Tear> get _missing => [
     for (final t in _desk.box.tears)
@@ -133,6 +168,12 @@ class CloudSync extends ChangeNotifier {
 
   void start() {
     _desk.addListener(_look);
+    // Without internet the first answer can take long to fail, and this door is alone all that time.
+    _slow = Timer(const Duration(seconds: 2), () {
+      if (state != CloudState.asking) return;
+      state = CloudState.away;
+      notifyListeners();
+    });
     unawaited(run());
   }
 
@@ -216,6 +257,7 @@ class CloudSync extends ChangeNotifier {
   void dispose() {
     _gone = true;
     _timer?.cancel();
+    _slow?.cancel();
     _desk.removeListener(_look);
     super.dispose();
   }

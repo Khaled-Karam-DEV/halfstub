@@ -17,13 +17,14 @@ import 'sheet.dart';
 
 /// Reads the code on the box phone. With [again] the same evening is found at a new place.
 class JoinPage extends StatefulWidget {
-  const JoinPage({required this.cupboard, this.cloud, this.again, this.window, super.key});
+  const JoinPage({required this.cupboard, this.cloud, this.again, this.window, this.join = OpenDoor.join, super.key});
   final Cupboard cupboard;
   final Cloud? cloud;
   final OpenDoor? again;
 
   /// For tests: something else than the camera.
   final Widget Function(ValueChanged<String> onRead)? window;
+  final Future<OpenDoor> Function(Invite invite, String door, Cupboard cupboard) join;
   @override
   State<JoinPage> createState() => _JoinPageState();
 }
@@ -32,6 +33,9 @@ class _JoinPageState extends State<JoinPage> {
   final _door = TextEditingController(text: 'Side'), _code = TextEditingController();
   bool _busy = false;
   String? _said;
+
+  /// Read already, and only waiting for a name that is free. The camera would join with half a name.
+  Invite? _held;
 
   @override
   void dispose() {
@@ -43,11 +47,11 @@ class _JoinPageState extends State<JoinPage> {
   Future<void> _paste() async {
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim();
     if (!mounted) return;
-    text == null || text.isEmpty ? setState(() => _said = 'Nothing was copied yet.') : _read(text);
+    text == null || text.isEmpty ? setState(() => _said = 'Nothing was copied yet.') : _read(text, fresh: true);
   }
 
-  void _read(String code) {
-    if (_busy) return;
+  void _read(String code, {bool fresh = false}) {
+    if (_busy || (_held != null && !fresh)) return;
     final invite = Invite.read(code.trim());
     if (invite == null) {
       setState(() => _said = 'That is not the code of a door. On the first phone open the evening, then Doors.');
@@ -99,17 +103,21 @@ class _JoinPageState extends State<JoinPage> {
     });
     OpenDoor? door;
     String? said;
+    Invite? again;
     try {
       if (widget.again case final OpenDoor old) {
         await old.joinAgain(invite);
         if (mounted) Navigator.of(context).pop();
         return;
       }
-      door = await OpenDoor.join(invite, _door.text.trim(), widget.cupboard);
+      door = await widget.join(invite, _door.text.trim(), widget.cupboard);
     } on BoxFull {
       said = 'Eight doors is the most, and all eight are there.';
     } on NameTaken {
-      said = 'Another door is called ${_door.text.trim()} already. Give this one its own name.';
+      final name = _door.text.trim();
+      said = 'Another door is called $name already. Give this one its own name.';
+      _door.text = nextName(name);
+      again = invite;
     } on ThisIsTheBox {
       said = 'This phone already keeps the box of that evening. Open it from the first page.';
     } on CantSave {
@@ -124,6 +132,7 @@ class _JoinPageState extends State<JoinPage> {
     setState(() {
       _busy = false;
       _said = said;
+      _held = again;
     });
   }
 
@@ -157,6 +166,13 @@ class _JoinPageState extends State<JoinPage> {
             child: _busy
                 ? Center(
                     child: Text('Calling the first phone', style: type(18, colour: Paints.white)),
+                  )
+                : _held != null
+                ? Center(
+                    child: CardButton(
+                      'Join with this name',
+                      onPressed: () => _door.text.trim().isEmpty ? null : _join(_held!),
+                    ),
                   )
                 : (widget.window?.call(_read) ?? CameraWindow(onRead: _read)),
           ),
@@ -197,4 +213,10 @@ class _JoinPageState extends State<JoinPage> {
       ],
     ],
   );
+}
+
+/// Side, Side 2, Side 3
+String nextName(String name) {
+  final m = RegExp(r'^(.*) (\d{1,2})$').firstMatch(name), n = m == null ? 2 : int.parse(m[2]!) + 1;
+  return '${startOf(m?[1] ?? name, Limits.door - ' $n'.length)} $n';
 }

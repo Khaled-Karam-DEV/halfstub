@@ -15,6 +15,9 @@ class FakeCloud implements Cloud {
   Night? night;
   bool broken = false, closed = false, nonsense = false;
 
+  /// Keeps everybody waiting until it is switched off.
+  bool silent = false;
+
   /// The answer to everything, when it is set.
   String? no;
   final asked = <String>[];
@@ -24,6 +27,9 @@ class FakeCloud implements Cloud {
   Future<Object?> ask(String function, Map<String, Object?> args) async {
     asked.add(function);
     await Future<void>.delayed(Duration.zero);
+    while (silent) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
     if (broken) throw TimeoutException('no internet');
     if (nonsense) return {'tears': 4};
     if (no != null) return {'no': no};
@@ -41,6 +47,10 @@ class FakeCloud implements Cloud {
         'tears': [for (final t in tears) t.toJson()],
         'clashes': [for (final c in clashes) c.toJson()],
       },
+      'remove_night' => () {
+        night = null;
+        return <String, Object?>{};
+      }(),
       'new_door_code' => {'code': 'NEWCODE23456'},
       'news' => {
         'tears': [for (final t in tears.skip(args['tears_after']! as int)) t.toJson()],
@@ -201,9 +211,25 @@ void main() {
 
   test('removing from the server reads the answer', () async {
     final c = FakeCloud();
-    await removeNight(c, 'never was there');
+    await removeNight(c, demoNight.id);
+    expect(c.night, isNull, reason: 'it was never there, and asking left nothing');
+    c
+      ..night = demoNight
+      ..closed = true;
+    await expectLater(removeNight(c, demoNight.id), throwsA(isA<NotTheMaker>()));
+    expect(c.night!.tickets, hasLength(demoNight.tickets.length));
     c.no = 'sign_in';
     await expectLater(removeNight(c, 'x'), throwsA(isA<CloudSaysNo>()));
+  });
+
+  test('what the server lacks is counted, and silence is not zero', () async {
+    final c = FakeCloud(), a = await keeper('Front');
+    await a.scan(code(1));
+    await sync(a, c).run();
+    await a.scan(code(2));
+    expect(await unsent(c, a.box), 1);
+    c.broken = true;
+    expect(await unsent(c, a.box), isNull);
   });
 
   test('half a setting stops the app instead of showing invented guests', () {

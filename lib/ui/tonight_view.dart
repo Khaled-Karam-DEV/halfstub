@@ -106,6 +106,7 @@ class TonightView extends StatelessWidget {
 const doorClosed = 'The door code was changed or the evening was removed. Ask for the new code.';
 
 String _onServer(CloudSync s) => switch (s.state) {
+  CloudState.asking => 'Asking the server.',
   CloudState.closed => '$doorClosed This phone goes on without the server.',
   CloudState.refused => 'The server does not take this evening. This phone goes on without it.',
   CloudState.away when s.waiting > 0 =>

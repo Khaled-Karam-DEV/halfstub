@@ -106,28 +106,51 @@ class _TicketsPageState extends State<TicketsPage> {
   }
 
   /// Tickets this door tore while it was alone. Nobody else has them.
-  Future<int> _onlyHere() async {
-    if (widget.kept.isKeeper) return 0;
-    final n = widget.kept.night;
-    return Desk.restore(StubBox(n), await widget.cupboard.shelf(n.id).read()).length;
+  /// A far phone has a box of its own, so there the server has to say what it has. Without an answer: the ones of this door.
+  Future<({int count, bool sure})> _onlyHere() async {
+    final k = widget.kept, box = StubBox(k.night);
+    if (k.isKeeper && !k.visitor) return (count: 0, sure: true);
+    final mine = Desk.restore(box, await widget.cupboard.shelf(k.night.id).read());
+    if (!k.isKeeper) return (count: mine.length, sure: true);
+    final cloud = widget.cloud, n = cloud == null ? null : await unsent(cloud, box);
+    return n == null ? (count: box.tears.where((t) => t.door == k.door).length, sure: false) : (count: n, sure: true);
   }
 
   Future<void> _remove() async {
     if (_busy) return;
-    final alone = await _onlyHere();
+    _busy = true;
+    final (:count, :sure) = await _onlyHere().whenComplete(() => _busy = false);
     if (!mounted) return;
-    final sure = await ask(
+    final lost = switch ((count, sure)) {
+      (0, _) => '',
+      (_, true) =>
+        '${many(count, 'ticket')} torn here ${count == 1 ? 'is' : 'are'} not shared with the other doors yet, and would be lost. ',
+      _ => 'The other doors may not know ${many(count, 'ticket')} torn here yet, and that would be lost. ',
+    };
+    final yes = await ask(
       context,
       'Remove this evening?',
-      '${alone == 0 ? '' : '${many(alone, 'ticket')} torn here ${alone == 1 ? 'is' : 'are'} not shared with the other doors yet, and would be lost. '}'
+      '$lost'
           'The names, the tickets and who came in are deleted from this phone${_mine == null ? '' : ' and from the server'}. This can’t be undone.',
       yes: 'Remove',
       no: 'Keep it',
     );
-    if (!sure || _busy) return;
+    if (!yes || _busy) return;
     _busy = true;
     try {
       if (_mine case final Cloud c) await removeNight(c, widget.kept.night.id);
+      await widget.cupboard.remove(widget.kept.night.id);
+      if (mounted) Navigator.of(context).pop();
+    } on NotTheMaker {
+      if (!mounted) return;
+      final here = await ask(
+        context,
+        'Remove it only here?',
+        'The server does not know this phone as the maker any more, so the names there can’t be removed from here.',
+        yes: 'Only here',
+        no: 'Keep it',
+      );
+      if (!here) return;
       await widget.cupboard.remove(widget.kept.night.id);
       if (mounted) Navigator.of(context).pop();
     } on CloudSaysNo {
