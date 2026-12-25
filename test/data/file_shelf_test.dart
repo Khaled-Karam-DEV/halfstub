@@ -8,6 +8,35 @@ import 'package:halfstub/data/shelf.dart';
 import 'package:halfstub/domain/box.dart';
 import 'package:halfstub/domain/night.dart';
 
+/// A disk that is full at the very last step: the line is in the file, and "is it safe?" is answered with no.
+class _FullAtFlush implements RandomAccessFile {
+  _FullAtFlush(this._f);
+  final RandomAccessFile _f;
+  @override
+  Future<int> length() => _f.length();
+  @override
+  Future<RandomAccessFile> writeFrom(List<int> b, [int start = 0, int? end]) => _f.writeFrom(b, start, end);
+  @override
+  Future<RandomAccessFile> flush() async => throw const FileSystemException('disk full');
+  @override
+  Future<RandomAccessFile> truncate(int n) => _f.truncate(n);
+  @override
+  Future<void> close() => _f.close();
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+class _FullFile implements File {
+  _FullFile(this._f);
+  final File _f;
+  @override
+  Directory get parent => _f.parent;
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async => _FullAtFlush(await _f.open(mode: mode));
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
 void main() {
   late Directory dir;
   setUp(() => dir = Directory.systemTemp.createTempSync('shelf'));
@@ -42,6 +71,15 @@ void main() {
     Directory(f.path).deleteSync();
     await s.write({'n': 2});
     expect((await s.read()).single, {'n': 2});
+  });
+
+  test('a save that fails at the last step leaves nothing behind', () async {
+    final f = File('${dir.path}/night.jsonl');
+    await FileShelf(f).write({'n': 1});
+    await expectLater(FileShelf(_FullFile(f)).write({'n': 2}), throwsA(isA<CantSave>()));
+    expect(await FileShelf(f).read(), [
+      {'n': 1},
+    ], reason: 'the guest was turned away, so nobody may be found here after a restart');
   });
 
   test('idle waits for the last line, and for one that comes right after it', () async {
